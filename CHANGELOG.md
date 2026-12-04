@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.1.0 (2026-12-05)
 
 ### Added
 - **Settings → Logs**: search what the switch saw, by IP address, phone number, SIP username or Call-ID, over the last 5 minutes to 24 hours. *SIP messages* lists every SIP message on the SIP ports (newest first, click one for the whole message), including ones the firewall dropped, so you can see whether a phone or PBX's packets arrive at all and what the switch answered (401, 403…). *FreeSWITCH log* shows FreeSWITCH's own log lines (authentication failures, refused registrations, errors). *Keep refreshing* searches again every 10 seconds while a device tries to connect. SIP messages are recorded while Settings → Call captures is on.
