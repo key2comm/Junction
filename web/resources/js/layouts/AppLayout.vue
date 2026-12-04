@@ -165,7 +165,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
             { title: 'Call captures', href: capturesSettings(), icon: FileAudio, area: 'settings' },
             { title: 'Client defaults', href: clientDefaults(), icon: UserCog, area: 'settings' },
             { title: 'Email (SMTP)', href: email(), icon: Mail, area: 'settings' },
-            { title: 'Scheduled reports', href: reports(), icon: CalendarClock, area: 'settings' },
+            { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
             { title: 'Backups', href: backupSettings(), icon: DatabaseBackup, area: 'settings' },
             { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
             { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },
