@@ -29,6 +29,7 @@ import {
     Moon,
     Phone,
     Server,
+    Sparkles,
     Wifi,
     PhoneCall,
     Receipt,
@@ -75,6 +76,7 @@ import { index as cdrs } from '@/routes/cdrs';
 import { edit as email } from '@/routes/email';
 import { index as endpoints } from '@/routes/endpoints';
 import { index as deviceStatus } from '@/routes/device-status';
+import { index as aiKeys } from '@/routes/ai-keys';
 import { index as dids } from '@/routes/dids';
 import { index as firewall } from '@/routes/firewall';
 import { index as invoices } from '@/routes/invoices';
@@ -166,6 +168,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
             { title: 'Scheduled reports', href: reports(), icon: CalendarClock, area: 'settings' },
             { title: 'Backups', href: backupSettings(), icon: DatabaseBackup, area: 'settings' },
             { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
+            { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },
             { title: 'API tokens', href: apiTokens(), icon: KeyRound, area: 'settings' },
             { title: 'Admin users', href: adminUsers(), icon: Users, area: 'users' },
             { title: 'Audit log', href: auditLog(), icon: ScrollText, area: 'audit' },

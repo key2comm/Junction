@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\AccountIpController;
 use App\Http\Controllers\Admin\BlockedNumberController;
 use App\Http\Controllers\Admin\CarrierRuleController;
 use App\Http\Controllers\Admin\AlertController;
+use App\Http\Controllers\Admin\CdrAiController;
 use App\Http\Controllers\Admin\CdrController;
 use App\Http\Controllers\Admin\DeviceStatusController;
 use App\Http\Controllers\Admin\DidController;
@@ -91,6 +92,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('cdrs/export', [CdrController::class, 'export'])->middleware('throttle:10,1')->name('cdrs.download');
     Route::get('cdrs/{cdr}', [CdrController::class, 'show'])->whereNumber('cdr')->name('cdrs.show');
     Route::get('cdrs/{cdr}/pcap', [CdrController::class, 'pcap'])->whereNumber('cdr')->name('cdrs.pcap');
+    // Diagnose a call with AI (Settings → API Keys): its own page, the AI answers in a queued job.
+    Route::get('cdrs/{cdr}/ai', [CdrAiController::class, 'show'])->whereNumber('cdr')->name('cdrs.ai.show');
+    Route::post('cdrs/{cdr}/ai', [CdrAiController::class, 'store'])->whereNumber('cdr')->middleware('throttle:10,1')->name('cdrs.ai.store');
+    Route::post('cdrs/{cdr}/ai/{diagnosis}/reply', [CdrAiController::class, 'reply'])->whereNumber(['cdr', 'diagnosis'])->middleware('throttle:20,1')->name('cdrs.ai.reply');
+    Route::post('cdrs/{cdr}/ai/{diagnosis}/retry', [CdrAiController::class, 'retry'])->whereNumber(['cdr', 'diagnosis'])->middleware('throttle:10,1')->name('cdrs.ai.retry');
 
     // Billing (unavailable while it is turned off in Settings → Billing).
     Route::middleware('billing')->group(function () {

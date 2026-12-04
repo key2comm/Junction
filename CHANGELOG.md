@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Settings → API Keys**: save an API key for ChatGPT (OpenAI) and/or Claude (Anthropic), and optionally the model to use (Claude Opus 5.5 and GPT-5 by default). Keys are stored encrypted, only their last 4 characters are ever shown, and saving one tests it.
+- **Diagnose a call with AI** (Call records → a call → *Diagnose with AI*, under the PCAP button): opens a page in a new tab where you say what was reported ("no audio"), choose ChatGPT or Claude, and get a report: what happened, the likely cause with the evidence (SIP messages, SDP, media counters) and what to check or fix. Ask follow-up questions in the same conversation. The AI is sent the call record, both legs' media statistics and SDP, and the SIP messages from the call's capture.
+- **Media statistics are kept for every call**: codec, media addresses, audio packets in and out, MOS and jitter, and both SDPs, for the caller's leg and each carrier attempt. The call page shows packets each way (zero in one direction is highlighted on an answered call), codec and MOS.
+- A separate background worker (`softswitch-queue-ai`) asks the AI, so a slow answer never holds up the switch's other jobs.
+
 ## v2.0.1 (2026-12-04)
 
 ### Fixed

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /** Server settings (admin only): the pages under the top menu's Settings item, as tabs of one card. */
 import { Link } from '@inertiajs/vue3';
-import { BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, UserCog, Users } from '@lucide/vue';
+import { BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
 import { computed } from 'vue';
 import { useAccess } from '@/composables/useAccess';
 import type { AdminArea } from '@/composables/useAccess';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import { toUrl } from '@/lib/utils';
 import { index as adminUsers } from '@/routes/admin-users';
+import { index as aiKeys } from '@/routes/ai-keys';
 import { index as apiTokens } from '@/routes/api-tokens';
 import { index as auditLog } from '@/routes/audit';
 import { edit as editBackups } from '@/routes/backups';
@@ -33,6 +34,7 @@ const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof 
     { title: 'Scheduled reports', href: reports(), icon: CalendarClock, area: 'settings' },
     { title: 'Backups', href: editBackups(), icon: DatabaseBackup, area: 'settings' },
     { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
+    { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },
     { title: 'API tokens', href: apiTokens(), icon: KeyRound, area: 'settings' },
     { title: 'Admin users', href: adminUsers(), icon: Users, area: 'users' },
     { title: 'Audit log', href: auditLog(), icon: ScrollText, area: 'audit' },

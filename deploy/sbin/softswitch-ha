@@ -177,7 +177,7 @@ promote() {
 	set_env QUEUE_CONNECTION database
 	optimize
 	systemctl enable -q --now freeswitch
-	systemctl enable -q --now softswitch-queue softswitch-scheduler
+	systemctl enable -q --now softswitch-queue softswitch-queue-ai softswitch-scheduler
 	systemctl restart php-fpm
 	# Gateways, PBX users, carrier allowlist and firewall policy from the database.
 	artisan softswitch:sync --no-interaction || log "warning: switch sync failed; the scheduler retries it"
@@ -208,7 +208,7 @@ clone() {
 	fi
 
 	log "Copying the database from $peer (this can take a while)"
-	systemctl disable -q --now freeswitch softswitch-queue softswitch-scheduler 2>/dev/null || true
+	systemctl disable -q --now freeswitch softswitch-queue softswitch-queue-ai softswitch-scheduler 2>/dev/null || true
 	systemctl stop postgresql
 	rm -rf -- "$PGDATA.before-clone"
 	[ -d "$PGDATA" ] && mv "$PGDATA" "$PGDATA.before-clone"
