@@ -46,7 +46,7 @@ final class Audit
 
     private const TYPES = [
         'PbxDid' => 'DID', 'Endpoint' => 'PBX/Device', 'EndpointRule' => 'PBX/Device rule', 'Gateway' => 'SIP trunk', 'RoutingPlan' => 'LCR group',
-        'RoutingPlanRoute' => 'LCR group carrier', 'RateDeck' => 'Rate deck', 'Trunk' => 'Carrier routing', 'AccountIp' => 'Account IP',
+        'RoutingPlanRoute' => 'LCR group carrier', 'RateDeck' => 'Rate deck', 'Trunk' => 'Carrier routing', 'CarrierRule' => 'Carrier rule', 'AccountIp' => 'Account IP',
         'BlockedNumber' => 'Blocked number', 'BlockedPrefix' => 'Blocked prefix', 'PbxExtension' => 'Extension', 'PbxIvr' => 'IVR',
         'ApiToken' => 'API token', 'LedgerEntry' => 'Ledger entry', 'VendorLedgerEntry' => 'Carrier ledger entry', 'AccountCharge' => 'Billing line',
         'FirewallEntry' => 'Firewall entry', 'ReportSchedule' => 'Scheduled report', 'AdminInvitation' => 'Admin invitation',
