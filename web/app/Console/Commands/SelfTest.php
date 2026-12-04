@@ -66,6 +66,9 @@ class SelfTest extends Command
 
     private const BUSY_DEVICE_DID = '84860990022';
 
+    // To a device that is never reachable (an unregistered SIP trunk), failing over to the device above.
+    private const FAILOVER_DID = '82000990023';
+
     private const BANNED_DID = '99099900013';    // banned DID: refused with 403
 
     // A tenant of the shared PBX: its device's receiving rules.
@@ -99,6 +102,7 @@ class SelfTest extends Command
 
             $scenarios = [
                 'Answered call is rated' => fn () => $this->answered($esl, $ip),
+                'Carrier rule changes the number sent' => fn () => $this->carrierRule($esl, $ip),
                 'Fails over on 503 to the next carrier' => fn () => $this->failover($esl, $ip),
                 'Fails over when a carrier refuses (403)' => fn () => $this->refusedFailover($esl, $ip),
                 'Busy is final (no failover)' => fn () => $this->busy($esl, $ip),
@@ -119,6 +123,7 @@ class SelfTest extends Command
                 'DID: a banned DID is refused (403)' => fn () => $this->bannedDid($esl, $ip),
                 'PBX/Device: DID delivered to a device' => fn () => $this->deviceDid($esl, $ip),
                 'PBX/Device: busy device forwards through LCR' => fn () => $this->deviceBusyForward($esl, $ip),
+                'PBX/Device: unreachable device fails over to another' => fn () => $this->deviceFailover($esl, $ip),
                 'Device: call via a shared PBX, matched by caller number' => fn () => $this->deviceByNumber($esl, $ip),
                 'Device: call via a shared PBX, matched by FROM domain' => fn () => $this->deviceByDomain($esl, $ip),
                 'Device: SIP trunk login calls out through LCR' => fn () => $this->deviceTrunk($esl, $ip),
@@ -173,6 +178,26 @@ class SelfTest extends Command
         $this->check(bccomp((string) $cdr->margin(), '0', 6) > 0, 'no margin recorded');
 
         return "{$cdr->billsec}s, sell {$cdr->sell_cost}, buy {$cdr->buy_cost}";
+    }
+
+    /** A carrier rule rewrites the number on the wire: without it the fake carrier wouldn't answer 990…. */
+    private function carrierRule(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $trunk = $this->f['trunks']['ok'];
+        $rule = $trunk->carrierRules()->create(['name' => 'Selftest', 'cut_digits' => '990', 'add_digits' => '8200990']);
+        $trunk->forceFill(['tech_prefix' => ''])->saveQuietly();
+        try {
+            $sent = app(Router::class)->route($this->f['customer']->fresh(), self::DEST)['attempts'][0]['dial_number'] ?? null;
+            $this->check($sent === '82009901234567', "routing engine would send {$sent}, expected 82009901234567");
+            $cdr = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 1, expectAnswer: true);
+            $this->check((int) $cdr->trunk_id === $trunk->id, 'carried by the wrong trunk');
+        } finally {
+            $rule->delete();
+            $trunk->forceFill(['tech_prefix' => '8200'])->saveQuietly();
+        }
+
+        return self::DEST." sent as {$sent}, answered";
     }
 
     private function failover(EventSocket $esl, string $ip): string
@@ -398,6 +423,17 @@ class SelfTest extends Command
         $this->check($cdr->caller === '15550001000', "caller {$cdr->caller}, expected the original caller");
 
         return "busy → forwarded to ".self::DEST.", sell {$cdr->sell_cost}";
+    }
+
+    private function deviceFailover(EventSocket $esl, string $ip): string
+    {
+        $cdr = $this->placeCall($esl, $ip, self::FAILOVER_DID, hold: 2, expectAnswer: true);
+
+        $this->check($cdr->direction === 'pbx_in', "direction {$cdr->direction}, expected pbx_in");
+        // The CDR names the device that took the call: the failover.
+        $this->check((int) $cdr->endpoint_id === $this->f['endpoints']['device']->id, 'not answered by the failover device');
+
+        return "{$this->f['endpoints']['unreachable']->name} → failed over to {$this->f['endpoints']['device']->name}, answered, {$cdr->billsec}s";
     }
 
     private function deviceByNumber(EventSocket $esl, string $ip): string
@@ -632,12 +668,16 @@ class SelfTest extends Command
             // An outside PBX on a SIP trunk login.
             'trunk' => $device('trunk', ['delivery' => 'sip', 'hosts' => [], 'sip_username' => 'selftest-trunk', 'sip_password' => Endpoint::generatePassword()]),
         ];
+        // Never registers, so calls to it can't connect: they fail over to the device above.
+        $endpoints['unreachable'] = $device('unreachable', ['delivery' => 'sip', 'hosts' => [], 'sip_username' => 'selftest-unreachable',
+            'sip_password' => Endpoint::generatePassword(), 'failover_endpoint_id' => $endpoints['device']->id]);
         $endpoints['office']->rules()->create(['type' => 'number', 'value' => self::TENANT_NUMBER]);
         $endpoints['office']->rules()->create(['type' => 'domain', 'value' => self::TENANT_DOMAIN]);
         // The shared PBX: this switch's own IP stands in for it (a trusted source).
         $endpoints['pbx'] = Endpoint::create(['kind' => 'pbx', 'name' => 'Selftest shared PBX', 'enabled' => true, 'hosts' => [$ip],
             'transport' => 'udp', 'port' => (int) config('softswitch.selftest_port'), 'codecs' => ['PCMU']]);
         PbxDid::create(['account_id' => $customer->id, 'number' => self::DEVICE_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['device']->id]]);
+        PbxDid::create(['account_id' => $customer->id, 'number' => self::FAILOVER_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['unreachable']->id]]);
         PbxDid::create(['account_id' => $customer->id, 'number' => self::BUSY_DEVICE_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['busy']->id]]);
 
         $this->f = compact('customer', 'vendor', 'trunks', 'routes', 'plan', 'extensions', 'endpoints');

@@ -104,6 +104,52 @@ class EndpointTest extends TestCase
         $this->assertSame(['type' => 'voicemail', 'target' => '1001'], $e->fresh()->pbx_destination);
     }
 
+    public function test_a_device_can_fail_over_to_another_device_of_the_customer(): void
+    {
+        $this->save($this->device(['name' => 'Backup', 'hosts' => ['backup.example.com']]))->assertSessionHasNoErrors();
+        $backup = Endpoint::query()->where('name', 'Backup')->sole();
+        $this->save($this->device(['failover_endpoint_id' => $backup->id]))->assertSessionHasNoErrors();
+        $office = Endpoint::query()->where('name', 'Office')->sole();
+        $this->assertSame($backup->id, $office->failover_endpoint_id);
+
+        // The call path reads it.
+        $this->assertSame($backup->id, (int) DB::selectOne('SELECT failover_endpoint_id FROM softswitch_endpoint(?)', [$office->id])->failover_endpoint_id);
+        $this->actingAs($this->admin)->get(route('endpoints.index'))->assertInertia(fn (Assert $p) => $p
+            ->where('endpoints', fn ($list) => collect($list)->firstWhere('name', 'Office')['summary'] === 'office.example.com:5060 (UDP); if unreachable: Backup'));
+        $this->actingAs($this->admin)->get(route('endpoints.edit', $office))->assertInertia(fn (Assert $p) => $p
+            ->where('endpoint.failover_endpoint_id', $backup->id)
+            ->where("failoverDevices.{$this->customer->id}", fn ($d) => collect($d)->pluck('name')->sort()->values()->all() === ['Backup', 'Office']));
+
+        // Only another device of the same customer that calls are sent to.
+        $other = Account::factory()->create(['is_customer' => true]);
+        $theirs = Endpoint::create(['account_id' => $other->id, 'kind' => 'device', 'mode' => 'sending', 'name' => 'Theirs', 'enabled' => true,
+            'hosts' => ['theirs.example.com'], 'delivery' => 'sip', 'codecs' => ['PCMU']]);
+        $receiver = Endpoint::create(['account_id' => $this->customer->id, 'kind' => 'device', 'mode' => 'receiving', 'name' => 'Receiver', 'enabled' => true,
+            'hosts' => [], 'delivery' => 'sip', 'codecs' => ['PCMU']]);
+        $this->save($this->device(['failover_endpoint_id' => $theirs->id]), $office)->assertSessionHasErrors('failover_endpoint_id');
+        $this->save($this->device(['failover_endpoint_id' => $receiver->id]), $office)->assertSessionHasErrors('failover_endpoint_id');
+        $this->save($this->device(['failover_endpoint_id' => $office->id]), $office)->assertSessionHasErrors('failover_endpoint_id');
+        // No loops: Office already fails over to Backup.
+        $this->save($this->device(['name' => 'Backup', 'hosts' => ['backup.example.com'], 'failover_endpoint_id' => $office->id]), $backup)
+            ->assertSessionHasErrors('failover_endpoint_id');
+        // Not with "Call failed to connect", which forwards failed calls itself.
+        $this->save($this->device(['delivery' => 'flow', 'flow' => 'failed', 'forward_number' => '14165550000', 'failover_endpoint_id' => $backup->id]), $office)
+            ->assertSessionHasErrors('failover_endpoint_id');
+        $this->assertSame($backup->id, $office->fresh()->failover_endpoint_id);
+
+        // The backup can't be deleted, or stop taking calls, while Office fails over to it.
+        $this->actingAs($this->admin)->delete(route('endpoints.destroy', $backup), ['confirm' => 'Backup'])->assertSessionHasErrors('confirm');
+        $this->save($this->device(['name' => 'Backup', 'mode' => 'receiving', 'hosts' => [], 'rules' => [['type' => 'ip', 'value' => '203.0.113.7']]]), $backup)
+            ->assertSessionHasErrors('mode');
+        $this->assertNotNull($backup->fresh());
+
+        // Forwarding every call never rings the device, so there's nothing to fail over.
+        $this->save($this->device(['delivery' => 'flow', 'flow' => 'always', 'forward_number' => '14165550000', 'failover_endpoint_id' => $backup->id]), $office)
+            ->assertSessionHasNoErrors();
+        $this->assertNull($office->fresh()->failover_endpoint_id);
+        $this->actingAs($this->admin)->delete(route('endpoints.destroy', $backup), ['confirm' => 'Backup'])->assertSessionHasNoErrors();
+    }
+
     public function test_a_device_can_be_a_sip_trunk(): void
     {
         $trunk = fn (array $over = []) => $this->device(['target' => 'trunk', 'hosts' => [], 'sip_username' => 'acme.office', 'sip_password' => 'Abcdefgh12345678', 'add_one' => true, ...$over]);

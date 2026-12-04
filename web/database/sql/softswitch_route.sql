@@ -46,8 +46,9 @@ BEGIN
         r.status := 'reject'; r.reason := 'invalid_number'; RETURN NEXT r; RETURN;
     END IF;
     prefixes := ARRAY(SELECT left(num, n) FROM generate_series(length(num), 1, -1) AS n);
-    -- 3-digit service numbers only match rates for that exact number (911 is not India's 91).
-    IF num IN ('211', '311', '511', '711', '811', '911', '933', '988') THEN
+    -- N11 and other 3-digit service numbers only match rates for that exact number
+    -- (911 is not India's 91, 611 is not Australia's 61).
+    IF num IN ('211', '311', '411', '511', '611', '711', '811', '911', '933', '988') THEN
         prefixes := ARRAY[num];
     END IF;
     r.destination := num;
@@ -65,7 +66,7 @@ BEGIN
     -- Dialing rules (Accounts → Dialing rules): Canada/USA always; other
     -- countries only when the account allows all of them or that one.
     -- Emergency and non-emergency 3-digit numbers: always allowed, as Canada/USA calls.
-    IF num IN ('211', '311', '511', '711', '811', '911', '933', '988') THEN
+    IF num IN ('211', '311', '411', '511', '611', '711', '811', '911', '933', '988') THEN
         dest_country := 'NANP';
     ELSIF acct.dialing_scope <> 'international' THEN
         dest_country := softswitch_dial_country(num);
@@ -157,6 +158,7 @@ BEGIN
     RETURN QUERY
     WITH cand AS (
         SELECT rr.trunk_id, rr.priority, rr.weight, t.tech_prefix, t.strip_digits,
+               rule.id AS rule_id, rule.cut_digits, rule.add_digits,
                t.max_channels, t.max_cps, br.id AS buy_rate_id, br.prefix AS buy_prefix, br.rate AS buy_rate,
                -- Quality-aware routing: a trunk performing below the plan's bar over
                -- the last hour (destination-level figures when there are enough,
@@ -178,6 +180,17 @@ BEGIN
             ORDER BY length(x.prefix) DESC, x.effective_from DESC
             LIMIT 1
         ) br ON true
+        -- Carrier rules (the carrier page): the longest matching "cut" decides
+        -- the number sent, instead of the carrier's strip digits.
+        LEFT JOIN LATERAL (
+            SELECT cr.id, cr.cut_digits, cr.add_digits FROM carrier_rules cr
+            WHERE cr.trunk_id = t.id AND cr.enabled
+              AND left(num, length(cr.cut_digits)) = cr.cut_digits
+              AND (cr.min_length IS NULL OR length(num) >= cr.min_length)
+              AND (cr.max_length IS NULL OR length(num) <= cr.max_length)
+            ORDER BY length(cr.cut_digits) DESC, cr.id
+            LIMIT 1
+        ) rule ON true
         LEFT JOIN trunk_quality qp ON qp.trunk_id = t.id AND qp.prefix = br.prefix
         LEFT JOIN trunk_quality qt ON qt.trunk_id = t.id AND qt.prefix = ''
         WHERE rr.routing_plan_id = plan.id AND rr.enabled AND t.enabled AND rr.prefix = route_prefix
@@ -197,7 +210,9 @@ BEGIN
         WHERE k.attempt <= plan.max_attempts
     )
     SELECT 'ok'::text, NULL::text, gws.attempt::integer, gws.gateway_order::integer, gws.trunk_id, gws.gateway_id,
-           gws.gateway_name::text, (gws.tech_prefix || substr(num, gws.strip_digits + 1))::text, num,
+           gws.gateway_name::text, (gws.tech_prefix || CASE WHEN gws.rule_id IS NOT NULL
+               THEN gws.add_digits || substr(num, length(gws.cut_digits) + 1)
+               ELSE substr(num, gws.strip_digits + 1) END)::text, num,
            gws.buy_rate_id, gws.buy_prefix::text, gws.buy_rate, sell.id, sell.prefix::text, sell.rate, maxdur,
            gws.max_channels, gws.max_cps, gws.demoted
     FROM gws

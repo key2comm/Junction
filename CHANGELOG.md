@@ -3,7 +3,13 @@
 ## Unreleased
 
 ### Added
+- **Carrier rules** (on each carrier's page): change the number sent to that carrier only. A rule has a name, Cut, Add and an optional min and max length: when a dialled number starts with Cut and its length fits, Cut is replaced by Add. For example Cut `611`, Add `19058507060` sends calls to 611 to a support number, and Cut `1868`, Add `0111868` sends Trinidad in the carrier's international format. The longest matching Cut wins. Rules can be switched on and off, and a "Try a number" box shows what would be sent.
+- **Failover device** (Routing → PBX/Devices → a device): if a call to the device can't connect (offline, an error, or its SIP trunk isn't registered), it goes to another device of the same customer instead, which then follows its own settings (its call flow, or its own failover). Busy and unanswered calls don't fail over. The failover must be another of the customer's devices that calls are sent to; a device can't fail over to itself or in a loop, and a device that others fail over to can't be deleted or switched to receiving calls until they're changed.
 - **Device Status** (Routing → Device Status): every device reached over a SIP trunk (username & password), with whether it is connected (registered with the switch) right now, where it registered from and its PBX software. Not-connected devices are listed first, and the page checks again every 15 seconds.
+
+### Fixed
+- **411 and 611 are treated as Canada/USA service numbers**, like 211 and 911: before, they matched Switzerland's (41) and Australia's (61) rates, and were refused for customers limited to Canada/USA.
+- **Browser tab titles say Junction**, for example "Alerts - Junction", instead of "Alerts - Laravel".
 
 ## v1.1.0 (2026-11-25)
 

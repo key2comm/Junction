@@ -54,10 +54,24 @@ class Trunk extends Model
         return $this->hasMany(RoutingPlanRoute::class);
     }
 
-    /** The number as sent to this vendor: strip leading digits, then add the tech prefix. */
+    public function carrierRules(): HasMany
+    {
+        return $this->hasMany(CarrierRule::class);
+    }
+
+    /**
+     * The number as sent to this vendor, as softswitch_route() makes it: the
+     * matching carrier rule with the longest cut, or else strip leading
+     * digits; then the tech prefix in front.
+     */
     public function formatNumber(string $number): string
     {
-        return $this->tech_prefix.substr($number, $this->strip_digits);
+        // The longest cut, then the oldest rule (as softswitch_route() orders them).
+        $rule = $this->carrierRules->filter(fn (CarrierRule $r) => $r->matches($number))
+            ->sort(fn (CarrierRule $a, CarrierRule $b) => [strlen($b->cut_digits), $a->id] <=> [strlen($a->cut_digits), $b->id])
+            ->first();
+
+        return $this->tech_prefix.($rule ? $rule->apply($number) : substr($number, $this->strip_digits));
     }
 
     protected static function booted(): void
