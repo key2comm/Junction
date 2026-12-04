@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Browser tab titles say Junction**, for example "Alerts - Junction", instead of "Alerts - Laravel".
+
 ## v1.1.0 (2026-11-25)
 
 ### Security
