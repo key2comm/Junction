@@ -102,7 +102,8 @@ final class CallDiagnosis
         if (! $media) {
             return '(No media statistics: the leg never had media, or the call is from before they were recorded.)';
         }
-        $counters = array_diff_key($media, ['remote_sdp' => 1, 'local_sdp' => 1]);
+        $counters = array_diff_key($media, ["remote_sdp" => 1, "local_sdp" => 1]);
+        ksort($counters);
         $out = implode("\n", array_map(fn ($k, $v) => "- {$k}: {$v}", array_keys($counters), $counters));
         foreach (['remote_sdp' => 'SDP received from the other party', 'local_sdp' => 'SDP this switch sent'] as $key => $title) {
             if (! empty($media[$key])) {
