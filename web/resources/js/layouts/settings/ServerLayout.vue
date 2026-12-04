@@ -9,6 +9,7 @@ import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import { toUrl } from '@/lib/utils';
 import { index as adminUsers } from '@/routes/admin-users';
 import { index as aiKeys } from '@/routes/ai-keys';
+import { index as logs } from '@/routes/logs';
 import { index as apiTokens } from '@/routes/api-tokens';
 import { index as auditLog } from '@/routes/audit';
 import { edit as editBackups } from '@/routes/backups';
@@ -34,6 +35,7 @@ const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof 
     { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
     { title: 'Backups', href: editBackups(), icon: DatabaseBackup, area: 'settings' },
     { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
+    { title: 'Logs', href: logs(), icon: ScrollText, area: 'settings' },
     { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },
     { title: 'API tokens', href: apiTokens(), icon: KeyRound, area: 'settings' },
     { title: 'Admin users', href: adminUsers(), icon: Users, area: 'users' },
