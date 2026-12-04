@@ -66,8 +66,10 @@ class Trunk extends Model
      */
     public function formatNumber(string $number): string
     {
+        // The longest cut, then the oldest rule (as softswitch_route() orders them).
         $rule = $this->carrierRules->filter(fn (CarrierRule $r) => $r->matches($number))
-            ->sortBy([fn ($a, $b) => strlen($b->cut_digits) <=> strlen($a->cut_digits), ['id', 'asc']])->first();
+            ->sort(fn (CarrierRule $a, CarrierRule $b) => [strlen($b->cut_digits), $a->id] <=> [strlen($a->cut_digits), $b->id])
+            ->first();
 
         return $this->tech_prefix.($rule ? $rule->apply($number) : substr($number, $this->strip_digits));
     }

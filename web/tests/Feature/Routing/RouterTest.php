@@ -161,6 +161,24 @@ class RouterTest extends TestCase
         $this->assertSame('11234567890', $t->formatNumber('1234567890'));
     }
 
+    public function test_when_several_rules_match_the_longest_cut_then_the_oldest_wins(): void
+    {
+        $this->rate($this->sell, '1', '0.010');
+        $t = $this->vendor('Many', '0.001', prefix: '1');
+        $t->carrierRules()->create(['name' => 'NANP', 'cut_digits' => '1', 'add_digits' => '+1']);
+        $t->carrierRules()->create(['name' => 'Toronto', 'cut_digits' => '1416', 'add_digits' => '001416']);
+        $t->carrierRules()->create(['name' => '14', 'cut_digits' => '14', 'add_digits' => '7']);
+        $t->carrierRules()->create(['name' => 'Ottawa', 'cut_digits' => '1613', 'add_digits' => '8']);
+        $t->carrierRules()->create(['name' => 'Ottawa again', 'cut_digits' => '1613', 'add_digits' => '9']);
+        $t->load('carrierRules');
+
+        // Three rules match 1416…: the longest cut wins. Two equal cuts: the first made wins.
+        foreach (['14165551234' => '0014165551234', '16135551234' => '85551234', '17055551234' => '+17055551234'] as $dialled => $expected) {
+            $this->assertSame($expected, $t->formatNumber($dialled), "formatNumber({$dialled})");
+            $this->assertSame($expected, $this->route($dialled)['attempts'][0]['dial_number'], "routed {$dialled}");
+        }
+    }
+
     public function test_a_service_code_can_be_sent_as_a_full_number(): void
     {
         // 611 matches only a 611 rate, not Australia's 61.
