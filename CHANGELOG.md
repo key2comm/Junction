@@ -7,6 +7,7 @@
 
 ### Fixed
 - **411 and 611 are treated as Canada/USA service numbers**, like 211 and 911: before, they matched Switzerland's (41) and Australia's (61) rates, and were refused for customers limited to Canada/USA.
+- **Browser tab titles say Junction**, for example "Alerts - Junction", instead of "Alerts - Laravel".
 
 ## v1.1.0 (2026-11-25)
 
