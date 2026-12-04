@@ -10,13 +10,16 @@ use Inertia\Response;
 
 /**
  * Routing → Device status: the devices reached over a SIP trunk (username &
- * password), and whether each is registered with the switch right now.
+ * password), and whether each is registered with the switch right now. The
+ * scheduler reads the registrations every 15 seconds (php-fpm can't ask
+ * FreeSWITCH: SELinux), so this only reads its latest reading.
  */
 class DeviceStatusController extends Controller
 {
-    public function index(Registrations $registrations): Response
+    public function index(): Response
     {
-        $registered = $registrations->byUsername();
+        $latest = Registrations::latest();
+        $registered = $latest['users'] ?? null;
 
         $devices = Endpoint::query()->with('account:id,name,code')
             ->where('kind', 'device')->whereNotNull('sip_username')
@@ -36,9 +39,10 @@ class DeviceStatusController extends Controller
 
         return Inertia::render('endpoints/Status', [
             'devices' => $devices,
-            // False: FreeSWITCH couldn't be asked, so no status is known.
+            // False: no status is known. Why: FreeSWITCH didn't answer, or no recent reading (the scheduler stopped).
             'available' => $registered !== null,
-            'checkedAt' => now()->toIso8601String(),
+            'problem' => $latest === null ? 'stale' : ($registered === null ? 'freeswitch' : null),
+            'checkedAt' => $latest['at'] ?? null,
         ]);
     }
 }

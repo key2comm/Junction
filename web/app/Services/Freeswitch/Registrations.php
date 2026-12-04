@@ -2,6 +2,8 @@
 
 namespace App\Services\Freeswitch;
 
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use SimpleXMLElement;
 use Throwable;
 
@@ -10,12 +12,41 @@ use Throwable;
  * where PBX phones and devices' SIP trunks (username & password) register.
  * Read from "sofia xmlstatus profile internal reg" ("show registrations" stays
  * empty: registrations aren't kept in FreeSWITCH's core database).
+ *
+ * php-fpm can't talk to FreeSWITCH (SELinux), so the scheduler reads them
+ * every 15 seconds (refresh()) and the page only reads the cache (latest()).
  */
 class Registrations
 {
     public const PROFILE = 'internal';
 
+    public const CACHE = 'softswitch.registrations';
+
+    /** A reading older than this means the scheduler stopped: no status is shown. */
+    public const STALE_SECONDS = 60;
+
     public function __construct(private EventSocket $esl) {}
+
+    /** Scheduler: read FreeSWITCH now and cache it (null registrations: FreeSWITCH couldn't be asked). */
+    public function refresh(): void
+    {
+        Cache::put(self::CACHE, ['at' => now()->toIso8601String(), 'users' => $this->byUsername()], now()->addMinutes(10));
+    }
+
+    /**
+     * The latest reading, or null when there's none from the last minute.
+     *
+     * @return array{at: string, users: array<string, list<array<string, mixed>>>|null}|null
+     */
+    public static function latest(): ?array
+    {
+        $cached = Cache::get(self::CACHE);
+        if (! is_array($cached) || ! isset($cached['at']) || CarbonImmutable::parse($cached['at'])->lt(now()->subSeconds(self::STALE_SECONDS))) {
+            return null;
+        }
+
+        return $cached;
+    }
 
     /**
      * Registrations by SIP username (lower case), or null when FreeSWITCH
