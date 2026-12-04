@@ -30,6 +30,7 @@ class CdrAttempt extends Model
             'ended_at' => 'datetime',
             'sip_code' => 'integer',
             'pdd_ms' => 'integer',
+            'media' => 'array',
         ];
     }
 

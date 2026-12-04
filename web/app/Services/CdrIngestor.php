@@ -48,7 +48,7 @@ class CdrIngestor
 
         // A vendor leg (B-leg) of one of our calls: only its timings are kept.
         if ($parent = $var('softswitch_parent_uuid')) {
-            $this->legTimings($parent, (int) $var('softswitch_attempt_no'), $var);
+            $this->legTimings($parent, (int) $var('softswitch_attempt_no'), $var, $this->media($doc));
 
             return null;
         }
@@ -82,7 +82,9 @@ class CdrIngestor
         $sellRate = ($id = $int($var('softswitch_sell_rate_id'))) ? Rate::find($id) : null;
         $buyRate = ($id = $int($var('softswitch_buy_rate_id'))) ? Rate::find($id) : null;
 
-        return DB::transaction(function () use ($uuid, $var, $profile, $int, $started, $answered, $ended, $billsec, $attempts, $trunkId, $sellRate, $buyRate, $known, $trunkIds, $gatewayIds) {
+        $media = $this->media($doc);
+
+        return DB::transaction(function () use ($uuid, $var, $profile, $int, $started, $answered, $ended, $billsec, $attempts, $trunkId, $sellRate, $buyRate, $known, $trunkIds, $gatewayIds, $media) {
             DB::delete('DELETE FROM active_calls WHERE uuid = ?::uuid', [$uuid]);
 
             $existing = Cdr::query()->where('uuid', $uuid)->lockForUpdate()->first();
@@ -126,6 +128,7 @@ class CdrIngestor
                 'buy_cost' => $answered && $buyRate ? $buyRate->costFor($billsec) : null,
                 'rated_at' => now(),
             ]);
+            $cdr->media = $media;
             // Billing profile: Canada/USA calls the customer's plan includes cost nothing.
             [$included, $sellCost] = app(IncludedMinutes::class)->rate($cdr, $sellRate, $billsec);
             $cdr->forceFill(['included_seconds' => $included, 'sell_cost' => $sellCost]);
@@ -159,7 +162,7 @@ class CdrIngestor
     }
 
     /** Store a vendor leg's exact timings on its attempt (or stage them until the parent CDR exists). */
-    private function legTimings(string $parent, int $attempt, Closure $var): void
+    private function legTimings(string $parent, int $attempt, Closure $var, ?array $media = null): void
     {
         if (! preg_match('/^[0-9a-f-]{36}$/i', $parent) || $attempt < 1) {
             return;
@@ -174,6 +177,7 @@ class CdrIngestor
             'pdd_ms' => $this->pdd($var('start_uepoch'), $var('progress_media_uepoch'), $var('progress_uepoch'), $var('answer_uepoch')),
             'sip_code' => is_numeric($var('sip_term_status')) ? (int) $var('sip_term_status') : null,
             'hangup_cause' => $var('hangup_cause'),
+            'media' => $media === null ? null : json_encode($media),
         ];
 
         DB::transaction(function () use ($parent, $attempt, $timings) {
@@ -192,7 +196,39 @@ class CdrIngestor
             'answered_at' => $t['answered_at'] ?? null,
             'ended_at' => $t['ended_at'] ?? null,
             'pdd_ms' => $t['pdd_ms'] ?? null,
+            'media' => $t['media'] ?? null,
         ], fn ($v) => $v !== null));
+    }
+
+    /** The media variables FreeSWITCH reports for a leg (none when no media flowed). */
+    public const MEDIA_VARIABLES = ['read_codec', 'write_codec', 'rtp_use_codec_name', 'rtp_use_codec_rate', 'rtp_use_codec_ptime',
+        'local_media_ip', 'local_media_port', 'remote_media_ip', 'remote_media_port', 'rtp_audio_recv_pt'];
+
+    /** Session descriptions, cut to this many bytes each. */
+    private const SDP_BYTES = 4096;
+
+    /**
+     * A leg's media statistics: codec, media addresses, every rtp_audio_*
+     * counter (packets in/out, MOS, jitter, loss) and both SDPs. Read by the
+     * AI diagnosis ("no audio" usually shows as zero packets one way, or a
+     * private address in the far end's SDP).
+     *
+     * @return array<string, string>|null
+     */
+    private function media(SimpleXMLElement $doc): ?array
+    {
+        $out = [];
+        foreach ($doc->variables->children() as $name => $value) {
+            $name = (string) $name;
+            if (in_array($name, self::MEDIA_VARIABLES, true) || str_starts_with($name, 'rtp_audio_')) {
+                $out[$name] = mb_substr(urldecode((string) $value), 0, 64);
+            } elseif ($name === 'switch_r_sdp' || $name === 'rtp_local_sdp_str') {
+                $out[$name === 'switch_r_sdp' ? 'remote_sdp' : 'local_sdp'] = mb_strcut(urldecode((string) $value), 0, self::SDP_BYTES);
+            }
+        }
+        ksort($out);
+
+        return $out === [] ? null : $out;
     }
 
     /** Milliseconds from start to the first of: early media, ringing, answer. */

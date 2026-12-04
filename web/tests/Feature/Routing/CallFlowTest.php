@@ -13,6 +13,7 @@ use App\Models\Rate;
 use App\Models\RateDeck;
 use App\Models\RoutingPlan;
 use App\Models\RoutingPlanRoute;
+use App\Models\User;
 use App\Models\Trunk;
 use App\Services\FirewallSync;
 use App\Services\Freeswitch\EventSocket;
@@ -121,6 +122,32 @@ class CallFlowTest extends TestCase
         $this->assertSame(2, $cdr->attempts);
         $this->assertSame([503, 200], $cdr->attemptLog()->orderBy('attempt')->pluck('sip_code')->all());
         $this->assertSame(0, DB::table('active_calls')->count());
+    }
+
+    public function test_media_statistics_are_kept_for_both_legs(): void
+    {
+        $uuid = (string) Str::uuid();
+        $media = ['rtp_audio_in_media_packet_count' => '0', 'rtp_audio_out_media_packet_count' => '3105', 'rtp_audio_in_mos' => '4.50',
+            'rtp_use_codec_name' => 'PCMU', 'remote_media_ip' => '192.168.1.20', 'remote_media_port' => '16420',
+            'switch_r_sdp' => "v=0\r\nc=IN IP4 192.168.1.20\r\nm=audio 16420 RTP/AVP 0\r\n", 'sip_user_agent' => 'not media'];
+        // The carrier leg arrives before the call record: it waits, then lands on its attempt.
+        $this->postCdr($this->xml((string) Str::uuid(), ['softswitch_parent_uuid' => $uuid, 'softswitch_attempt_no' => 2,
+            'rtp_audio_in_media_packet_count' => '3110', 'rtp_audio_out_media_packet_count' => '0', 'rtp_use_codec_name' => 'PCMA']))->assertOk();
+        $this->postCdr($this->xml($uuid, $media))->assertOk();
+
+        $cdr = Cdr::query()->where('uuid', $uuid)->sole();
+        $this->assertSame('0', $cdr->media['rtp_audio_in_media_packet_count']);
+        $this->assertSame('192.168.1.20', $cdr->media['remote_media_ip']);
+        $this->assertStringContainsString('c=IN IP4 192.168.1.20', $cdr->media['remote_sdp']);
+        $this->assertArrayNotHasKey('sip_user_agent', $cdr->media);
+        $this->assertEquals(['rtp_audio_in_media_packet_count' => '3110', 'rtp_audio_out_media_packet_count' => '0', 'rtp_use_codec_name' => 'PCMA'],
+            $cdr->attemptLog()->where('attempt', 2)->sole()->media);
+        $this->assertNull($cdr->attemptLog()->where('attempt', 1)->sole()->media);
+
+        // The call page shows the figures that matter.
+        $this->actingAs(User::factory()->create())->get(route('cdrs.show', $cdr->id))->assertInertia(fn ($p) => $p
+            ->where('cdr.media.packets_in', 0)->where('cdr.media.packets_out', 3105)->where('cdr.media.mos', 4.5)
+            ->where('attempts.1.media.packets_in', 3110));
     }
 
     public function test_unanswered_calls_cost_nothing_and_have_no_vendor(): void

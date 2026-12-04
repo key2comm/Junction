@@ -160,11 +160,11 @@ if ha_standby; then
 	# Everything below changes the database; a backup gets it all from the main server.
 	optimize_app
 	install -d -o "$SS_APP_USER" -g "$SS_APP_USER" -m 0750 "$app/storage/app/ha"
-	for unit in softswitch-scheduler.service softswitch-queue.service softswitch-capture.service 		softswitch-ha.service softswitch-ha.timer softswitch-ha-promote.service softswitch-ha-promote.path; do
+	for unit in softswitch-scheduler.service softswitch-queue.service softswitch-queue-ai.service softswitch-capture.service 		softswitch-ha.service softswitch-ha.timer softswitch-ha-promote.service softswitch-ha-promote.path; do
 		render "$SS_ROOT/deploy/systemd/$unit" "/etc/systemd/system/$unit"
 	done
 	systemctl daemon-reload
-	systemctl disable -q --now softswitch-queue softswitch-scheduler 2>/dev/null || true
+	systemctl disable -q --now softswitch-queue softswitch-queue-ai softswitch-scheduler 2>/dev/null || true
 	systemctl enable -q --now softswitch-ha.timer softswitch-ha-promote.path
 	systemctl restart php-fpm
 	/usr/local/sbin/softswitch-ha tick || warn "the first sync check failed; it runs again every minute"
@@ -208,12 +208,12 @@ if command -v semanage >/dev/null 2>&1; then
 	restorecon -R /var/lib/softswitch/capture
 fi
 
-for unit in softswitch-queue.service softswitch-scheduler.service softswitch-capture.service 	softswitch-ha.service softswitch-ha.timer softswitch-ha-promote.service softswitch-ha-promote.path; do
+for unit in softswitch-queue.service softswitch-queue-ai.service softswitch-scheduler.service softswitch-capture.service 	softswitch-ha.service softswitch-ha.timer softswitch-ha-promote.service softswitch-ha-promote.path; do
 	render "$SS_ROOT/deploy/systemd/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
-systemctl enable -q softswitch-queue softswitch-scheduler softswitch-capture
-systemctl restart softswitch-queue softswitch-scheduler php-fpm softswitch-capture
+systemctl enable -q softswitch-queue softswitch-queue-ai softswitch-scheduler softswitch-capture
+systemctl restart softswitch-queue softswitch-queue-ai softswitch-scheduler php-fpm softswitch-capture
 # High availability: the main server packs files for the backup every minute.
 if [ -n "$SS_HA_ROLE" ]; then
 	systemctl enable -q --now softswitch-ha.timer

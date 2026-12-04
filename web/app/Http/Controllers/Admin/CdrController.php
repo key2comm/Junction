@@ -8,6 +8,7 @@ use App\Models\Cdr;
 use App\Services\CdrCsv;
 use App\Models\Trunk;
 use App\Services\Router;
+use App\Support\AiSettings;
 use App\Support\CdrFilters;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -83,15 +84,36 @@ class CdrController extends Controller
                 'reason' => Router::REASONS[$cdr->hangup_cause] ?? null,
                 'has_pcap' => $cdr->pcap_path !== null,
                 'pcap_pending' => $cdr->pcap_path === null && $cdr->sip_call_id !== null && ($cdr->ended_at ?? $cdr->started_at)?->gt(now()->subMinutes(3)),
+                'media' => self::mediaSummary($cdr->media),
             ],
+            // Diagnose with AI: which AIs have a key (none: the button points to Settings → API Keys).
+            'aiProviders' => collect(AiSettings::forPage())->where('configured', true)->pluck('label')->values(),
             'attempts' => $cdr->attemptLog->map(fn ($a) => [
                 ...$a->only(['attempt', 'buy_prefix', 'buy_rate', 'started_at', 'ended_at', 'sip_code', 'hangup_cause']),
                 'answered' => $a->answered_at !== null,
                 'trunk' => $a->trunk ? "{$a->trunk->account->code} / {$a->trunk->name}" : null,
                 'trunk_id' => $a->trunk_id,
                 'gateway' => $a->gateway?->name,
+                'media' => self::mediaSummary($a->media),
             ]),
         ]);
+    }
+
+    /** The few media figures worth showing on the page (packets each way, codec, MOS). */
+    private static function mediaSummary(?array $m): ?array
+    {
+        if (! $m) {
+            return null;
+        }
+        $int = fn (string $k) => isset($m[$k]) && is_numeric($m[$k]) ? (int) $m[$k] : null;
+
+        return [
+            'codec' => $m['rtp_use_codec_name'] ?? $m['read_codec'] ?? null,
+            'packets_in' => $int('rtp_audio_in_media_packet_count') ?? $int('rtp_audio_in_packet_count'),
+            'packets_out' => $int('rtp_audio_out_media_packet_count') ?? $int('rtp_audio_out_packet_count'),
+            'mos' => isset($m['rtp_audio_in_mos']) && is_numeric($m['rtp_audio_in_mos']) ? round((float) $m['rtp_audio_in_mos'], 2) : null,
+            'remote' => isset($m['remote_media_ip']) ? $m['remote_media_ip'].(isset($m['remote_media_port']) ? ':'.$m['remote_media_port'] : '') : null,
+        ];
     }
 
     public function export(Request $request): StreamedResponse

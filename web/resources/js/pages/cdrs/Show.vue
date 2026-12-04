@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { Download } from '@lucide/vue';
+import { Download, Sparkles } from '@lucide/vue';
 import Heading from '@/components/Heading.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { dateTime, money } from '@/lib/format';
 import { show as showAccount } from '@/routes/accounts';
 import { index, pcap, show } from '@/routes/cdrs';
+import { show as aiShow } from '@/routes/cdrs/ai';
+import { index as aiKeys } from '@/routes/ai-keys';
+import { useAccess } from '@/composables/useAccess';
 import { show as showTrunk } from '@/routes/trunks';
 
 type Cdr = {
@@ -43,7 +46,11 @@ type Cdr = {
     vendor: { id: number; code: string; name: string } | null;
     trunk: { id: number; name: string } | null;
     gateway: string | null;
+    media: Media | null;
 };
+
+// Media statistics of a leg (FreeSWITCH): packets each way, codec, MOS.
+type Media = { codec: string | null; packets_in: number | null; packets_out: number | null; mos: number | null; remote: string | null };
 
 const props = defineProps<{
     cdr: Cdr;
@@ -59,7 +66,9 @@ const props = defineProps<{
         sip_code: number | null;
         hangup_cause: string | null;
         answered: boolean;
+        media: Media | null;
     }[];
+    aiProviders: string[];
 }>();
 
 defineOptions({
@@ -72,6 +81,9 @@ defineOptions({
 });
 
 const c = props.cdr;
+const { can } = useAccess();
+// "1,204 in / 0 out": what the switch received from and sent to that party.
+const packets = (m: Media) => `${(m.packets_in ?? 0).toLocaleString()} in / ${(m.packets_out ?? 0).toLocaleString()} out`;
 const outcome = c.answered_at ? 'Answered' : c.attempts === 0 ? 'Rejected before routing' : 'Not completed';
 </script>
 
@@ -82,10 +94,22 @@ const outcome = c.answered_at ? 'Answered' : c.attempts === 0 ? 'Rejected before
         <div class="ss-stack-2">
             <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
                 <Heading :title="`${cdr.caller ?? 'Unknown'} → ${cdr.destination ?? cdr.callee}`" :description="dateTime(cdr.started_at)" />
-                <Button v-if="cdr.has_pcap" variant="outline" as-child>
-                    <a :href="pcap(cdr.id).url" title="Download the SIP capture of this call (for Wireshark)"><Download class="icon" /> PCAP</a>
-                </Button>
-                <span v-else class="small text-secondary">{{ cdr.pcap_pending ? 'PCAP being prepared…' : 'No PCAP for this call' }}</span>
+                <div class="d-flex flex-column align-items-sm-end gap-2">
+                    <Button v-if="cdr.has_pcap" variant="outline" as-child>
+                        <a :href="pcap(cdr.id).url" title="Download the SIP capture of this call (for Wireshark)"><Download class="icon" /> PCAP</a>
+                    </Button>
+                    <span v-else class="small text-secondary">{{ cdr.pcap_pending ? 'PCAP being prepared…' : 'No PCAP for this call' }}</span>
+                    <Button v-if="aiProviders.length" variant="outline" as-child>
+                        <a :href="aiShow(cdr.id).url" target="_blank" rel="noopener" :title="`Ask ${aiProviders.join(' or ')} what went wrong with this call (opens a new tab)`">
+                            <Sparkles class="icon" /> Diagnose with AI
+                        </a>
+                    </Button>
+                    <span v-else class="small text-secondary">
+                        Diagnose with AI:
+                        <Link v-if="can('settings', true)" :href="aiKeys()">add a ChatGPT or Claude API key</Link>
+                        <template v-else>an admin adds an AI API key in Settings</template>
+                    </span>
+                </div>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <Badge :variant="cdr.answered_at ? 'default' : cdr.attempts === 0 ? 'destructive' : 'secondary'">{{ outcome }}</Badge>
@@ -115,6 +139,13 @@ const outcome = c.answered_at ? 'Answered' : c.attempts === 0 ? 'Rejected before
                 <dd>{{ dateTime(cdr.ended_at) }}</dd>
                 <dt class="text-secondary">Billed time</dt>
                 <dd>{{ cdr.billsec }}s</dd>
+                <template v-if="cdr.media">
+                    <dt class="text-secondary" title="Audio packets the switch received from / sent to the caller's side">Media</dt>
+                    <dd class="small">
+                        <span :class="{ 'text-danger fw-medium': cdr.answered_at && (cdr.media.packets_in === 0 || cdr.media.packets_out === 0) }">{{ packets(cdr.media) }}</span>
+                        <span class="text-secondary">{{ [cdr.media.codec, cdr.media.mos !== null ? `MOS ${cdr.media.mos}` : null, cdr.media.remote].filter(Boolean).join(' · ') }}</span>
+                    </dd>
+                </template>
             </dl>
 
             <dl class="ss-grid ss-gtc-auto-1fr column-gap-3 row-gap-1">
@@ -165,6 +196,9 @@ const outcome = c.answered_at ? 'Answered' : c.attempts === 0 ? 'Rejected before
                             <td>
                                 <Badge :variant="a.answered ? 'default' : 'secondary'">{{ a.answered ? 'answered' : a.sip_code ?? 'failed' }}</Badge>
                                 <span v-if="!a.answered" class="ms-1 small text-secondary">{{ a.hangup_cause }}</span>
+                                <span v-if="a.media && a.answered" class="d-block small text-secondary" title="Audio packets the switch received from / sent to the carrier">
+                                    media {{ packets(a.media) }}{{ a.media.codec ? ` · ${a.media.codec}` : '' }}{{ a.media.mos !== null ? ` · MOS ${a.media.mos}` : '' }}
+                                </span>
                             </td>
                         </tr>
                         <tr v-if="attempts.length === 0">

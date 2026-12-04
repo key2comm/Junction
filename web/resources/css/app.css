@@ -126,6 +126,14 @@ details.card[open] > summary::before {
  * --------------------------------------------------------------------- */
 .ss-grid { display: grid; align-content: start; }
 .ss-pre-line { white-space: pre-line; }
+
+/* AI answers (Call records → Diagnose with AI): rendered Markdown. */
+.ss-ai-answer > :last-child { margin-bottom: 0; }
+.ss-ai-answer h3, .ss-ai-answer h4, .ss-ai-answer h5, .ss-ai-answer h6 { font-size: 1rem; font-weight: 600; margin: 1rem 0 0.5rem; }
+.ss-ai-answer > h3:first-child, .ss-ai-answer > h4:first-child { margin-top: 0; }
+.ss-ai-answer ul, .ss-ai-answer ol { padding-left: 1.25rem; }
+.ss-ai-answer code { font-size: 0.875em; }
+.ss-ai-code { background: var(--tblr-bg-surface-secondary); border-radius: var(--tblr-border-radius); padding: 0.75rem; font-size: 0.8125rem; white-space: pre-wrap; word-break: break-all; }
 .ss-pre-wrap { white-space: pre-wrap; }
 .ss-border-dashed { border-style: dashed !important; }
 .ss-gap-px { gap: 1px; }

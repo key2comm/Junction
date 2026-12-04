@@ -49,6 +49,7 @@ class Cdr extends Model
             'sell_cost' => 'decimal:6',
             'buy_rate' => 'decimal:6',
             'buy_cost' => 'decimal:6',
+            'media' => 'array',
         ];
     }
 
