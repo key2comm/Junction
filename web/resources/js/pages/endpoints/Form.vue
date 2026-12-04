@@ -31,6 +31,7 @@ type Endpoint = {
     delivery: 'sip' | 'flow';
     flow: Flow | null;
     forward_number: string | null;
+    failover_endpoint_id: number | null;
     ring_seconds: number;
     pbx_destination: { type: string; target?: string } | null;
     codecs: string[];
@@ -61,6 +62,7 @@ const props = defineProps<{
     ruleTypes: Record<RuleType, string>;
     connection: { host: string; sip: string; domain: string };
     pbxNumbers: Record<string, PbxNumber[]>;
+    failoverDevices: Record<string, { id: number; account_id: number; name: string; enabled: boolean }[]>;
 }>();
 
 defineOptions({
@@ -92,6 +94,7 @@ const form = useForm({
     sip_password: e?.sip_password ?? props.defaults.sip_password ?? '',
     flow: (e?.flow ?? 'no_answer') as Flow,
     forward_number: e?.forward_number ?? '',
+    failover_endpoint_id: (e?.failover_endpoint_id ?? '') as number | '',
     ring_seconds: e?.ring_seconds ?? 25,
     pbx_destination: { type: e?.pbx_destination?.type ?? 'number', target: e?.pbx_destination?.target ?? '' },
     codecs: e?.codecs ?? ['PCMU', 'PCMA'],
@@ -115,6 +118,12 @@ const trunk = computed(() => isDevice.value && !receiving.value && form.target =
 const forwards = computed(() => usesFlow.value && form.flow !== 'pbx');
 const numbers = computed(() => props.pbxNumbers[String(form.account_id)] ?? []);
 const pbxTargets = computed(() => (form.pbx_destination.type === 'voicemail' ? numbers.value.filter((n) => n.kind === 'extension' && n.voicemail) : numbers.value));
+// Failover: another device of the same customer that calls are sent to (not with "Call failed to connect", which forwards instead).
+const offersFailover = computed(() => isDevice.value && ringsIt.value && !(usesFlow.value && form.flow === 'failed'));
+const failoverChoices = computed(() => (props.failoverDevices[String(form.account_id)] ?? []).filter((d) => d.id !== e?.id));
+watch(failoverChoices, (choices) => {
+    if (form.failover_endpoint_id !== '' && !choices.some((d) => d.id === form.failover_endpoint_id)) form.failover_endpoint_id = '';
+});
 const customerOptions = props.customers.map((c) => ({ value: c.id, label: c.name, hint: c.code }));
 const customer = computed(() => props.customers.find((c) => c.id === form.account_id));
 
@@ -178,6 +187,7 @@ function submit() {
         delivery: isDevice.value && !receiving.value ? d.delivery : 'sip',
         target: isDevice.value && !receiving.value ? d.target : 'hosts',
         rules: receiving.value ? d.rules.filter((r) => r.value.trim() !== '') : [],
+        failover_endpoint_id: offersFailover.value && d.failover_endpoint_id !== '' ? d.failover_endpoint_id : null,
     }));
     if (e) form.put(EndpointController.update.url(e.id), { preserveScroll: true });
     else form.post(EndpointController.store.url(), { preserveScroll: true });
@@ -347,6 +357,20 @@ function submit() {
                             <Label for="ring_seconds">Ring for (seconds)</Label>
                             <Input id="ring_seconds" v-model="form.ring_seconds" type="number" min="5" max="120" />
                             <InputError :message="form.errors.ring_seconds" />
+                        </div>
+
+                        <div v-if="offersFailover" class="ss-grid gap-1">
+                            <Label for="failover_endpoint_id">Failover device</Label>
+                            <select id="failover_endpoint_id" v-model="form.failover_endpoint_id" :class="selectClass" class="w-auto ss-minw-48" :disabled="!form.account_id">
+                                <option value="">None</option>
+                                <option v-for="d in failoverChoices" :key="d.id" :value="d.id">{{ d.name }}{{ d.enabled ? '' : ' (disabled)' }}</option>
+                            </select>
+                            <p class="small text-secondary mb-0">
+                                If this device can't be reached (offline, error, not registered), the call goes to this one instead, which then follows its own settings.
+                                Busy and unanswered calls don't fail over.
+                                <template v-if="form.account_id && failoverChoices.length === 0"> This customer has no other device that calls are sent to.</template>
+                            </p>
+                            <InputError :message="form.errors.failover_endpoint_id" />
                         </div>
                     </template>
 
