@@ -83,6 +83,8 @@ class LogsTest extends TestCase
         file_put_contents("{$this->dir}/freeswitch.log", implode("\n", [
             $at(7200).' [WARNING] sofia_reg.c:1734 SIP auth failure (REGISTER) on sofia profile \'internal\' for [acme.office@switch] from ip 198.51.100.50',
             $at(60).' [WARNING] sofia_reg.c:1734 SIP auth failure (REGISTER) on sofia profile \'internal\' for [acme.office@switch] from ip 198.51.100.50',
+            // A call's line starts with its UUID: an entry of its own (not part of the match above).
+            'f8c106df-7a52-4718-aeed-b2f900e1b22f '.$at(55).' 89.93% [NOTICE] switch_core_session.c:1770 Close Channel sofia/internal/1001',
             $at(50).' [NOTICE] switch_channel.c:1142 New Channel sofia/carrier/14165550100',
             'recv 812 bytes from udp/[198.51.100.50]:5062 at 19:26:01.123456:',
             '   REGISTER sip:switch SIP/2.0',
@@ -94,7 +96,7 @@ class LogsTest extends TestCase
         $this->assertCount(3, $found['lines']); // the recent auth failure, and the trace lines that mention the IP
         $this->assertStringContainsString('SIP auth failure', $found['lines'][0]);
         $this->assertSame('   REGISTER sip:switch SIP/2.0', $found['lines'][2]);
-        $this->assertCount(5, $this->search()->freeswitch('', 15, $this->now)['lines']);
+        $this->assertCount(6, $this->search()->freeswitch('', 15, $this->now)['lines']);
         $this->assertFalse((new LogSearch($this->dir, "{$this->dir}/missing.log"))->freeswitch('', 15)['readable']);
     }
 

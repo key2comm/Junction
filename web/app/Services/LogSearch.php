@@ -95,7 +95,8 @@ final class LogSearch
         $inWindow = false;
         $keepingEntry = false;
         foreach (explode("\n", $text) as $line) {
-            if (preg_match('/^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/', $line, $m)) {
+            // A call's lines start with its UUID: "<uuid> 2026-12-04 19:26:01.833101 89.93% [NOTICE] ...".
+            if (preg_match('/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} )?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/', $line, $m)) {
                 $inWindow = $m[1] >= $since;
                 $keepingEntry = $inWindow && ($needle === '' || str_contains(mb_strtolower($line), $needle));
             } elseif ($line !== '' && $inWindow && ! $keepingEntry && $needle !== '' && str_contains(mb_strtolower($line), $needle)) {
