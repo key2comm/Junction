@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\BillingItemController;
 use App\Http\Controllers\Admin\BillingProfileController;
 use App\Http\Controllers\Admin\AccountIpController;
 use App\Http\Controllers\Admin\BlockedNumberController;
+use App\Http\Controllers\Admin\CarrierRuleController;
 use App\Http\Controllers\Admin\AlertController;
 use App\Http\Controllers\Admin\CdrController;
 use App\Http\Controllers\Admin\DidController;
@@ -159,6 +160,10 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('accounts/{account}/sip-trunks/{gateway}/edit', [GatewayController::class, 'edit'])->name('accounts.sip-trunks.edit');
     Route::put('accounts/{account}/sip-trunks/{gateway}', [GatewayController::class, 'update'])->name('accounts.sip-trunks.update');
     Route::delete('accounts/{account}/sip-trunks/{gateway}', [GatewayController::class, 'destroy'])->name('accounts.sip-trunks.destroy');
+    // A carrier's rules: change the number sent to it.
+    Route::post('accounts/{account}/carrier-rules', [CarrierRuleController::class, 'store'])->name('accounts.carrier-rules.store');
+    Route::put('accounts/{account}/carrier-rules/{carrierRule}', [CarrierRuleController::class, 'update'])->name('accounts.carrier-rules.update');
+    Route::delete('accounts/{account}/carrier-rules/{carrierRule}', [CarrierRuleController::class, 'destroy'])->name('accounts.carrier-rules.destroy');
 
     Route::resource('routing-plans', RoutingPlanController::class)->except(['destroy']);
     Route::scopeBindings()->group(function () {

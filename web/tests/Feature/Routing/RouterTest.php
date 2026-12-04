@@ -125,6 +125,75 @@ class RouterTest extends TestCase
         $this->assertSame('777#2079460000', $this->route()['attempts'][0]['dial_number']);
     }
 
+    public function test_carrier_rules_change_the_number_sent_to_that_carrier_only(): void
+    {
+        $this->rate($this->sell, '1868', '0.100');
+        $withRule = $this->vendor('Ruled', '0.010', trunk: ['tech_prefix' => '9#', 'strip_digits' => 1], prefix: '1868');
+        $this->vendor('Plain', '0.020', prefix: '1868');
+        $withRule->carrierRules()->create(['name' => 'Trinidad', 'cut_digits' => '1868', 'add_digits' => '0111868']);
+
+        $attempts = $this->route('18685551234')['attempts'];
+
+        // The rule replaces strip digits; the tech prefix still goes in front. Other carriers are untouched.
+        $this->assertSame(['9#01118685551234', '18685551234'], array_column($attempts, 'dial_number'));
+        $this->assertSame('9#01118685551234', $withRule->fresh()->formatNumber('18685551234'));
+        $this->assertSame('18685551234', $this->route('18685551234')['destination']);
+    }
+
+    public function test_the_longest_matching_cut_wins_within_the_length_limits(): void
+    {
+        $this->rate($this->sell, '1', '0.010');
+        $t = $this->vendor('Rules', '0.001', prefix: '1');
+        $t->carrierRules()->create(['name' => 'Ten digits', 'cut_digits' => '', 'add_digits' => '1', 'min_length' => 10, 'max_length' => 10]);
+        $t->carrierRules()->create(['name' => 'Ottawa', 'cut_digits' => '1613', 'add_digits' => '+1613']);
+        $t->carrierRules()->create(['name' => 'Toronto', 'cut_digits' => '1416', 'add_digits' => '001416']);
+        $t->carrierRules()->create(['name' => 'Toronto 5', 'cut_digits' => '14165', 'add_digits' => '999', 'max_length' => 10]);
+        $t->carrierRules()->create(['name' => 'Off', 'cut_digits' => '141655', 'add_digits' => '888', 'enabled' => false]);
+        $sent = fn (string $n) => $this->route($n)['attempts'][0]['dial_number'];
+
+        // Toronto 5 is longer but too long a number for it; Off is disabled; so Toronto.
+        $this->assertSame('0014165551234', $sent('14165551234'));
+        $this->assertSame('+16135551234', $sent('16135551234'));
+        $this->assertSame('11234567890', $sent('1234567890'));     // 10 digits: blank cut, add 1
+        $this->assertSame('12025551234', $sent('12025551234'));    // no rule: as dialled
+        $t->load('carrierRules');
+        $this->assertSame('0014165551234', $t->formatNumber('14165551234'));
+        $this->assertSame('11234567890', $t->formatNumber('1234567890'));
+    }
+
+    public function test_when_several_rules_match_the_longest_cut_then_the_oldest_wins(): void
+    {
+        $this->rate($this->sell, '1', '0.010');
+        $t = $this->vendor('Many', '0.001', prefix: '1');
+        $t->carrierRules()->create(['name' => 'NANP', 'cut_digits' => '1', 'add_digits' => '+1']);
+        $t->carrierRules()->create(['name' => 'Toronto', 'cut_digits' => '1416', 'add_digits' => '001416']);
+        $t->carrierRules()->create(['name' => '14', 'cut_digits' => '14', 'add_digits' => '7']);
+        $t->carrierRules()->create(['name' => 'Ottawa', 'cut_digits' => '1613', 'add_digits' => '8']);
+        $t->carrierRules()->create(['name' => 'Ottawa again', 'cut_digits' => '1613', 'add_digits' => '9']);
+        $t->load('carrierRules');
+
+        // Three rules match 1416…: the longest cut wins. Two equal cuts: the first made wins.
+        foreach (['14165551234' => '0014165551234', '16135551234' => '85551234', '17055551234' => '+17055551234'] as $dialled => $expected) {
+            $this->assertSame($expected, $t->formatNumber($dialled), "formatNumber({$dialled})");
+            $this->assertSame($expected, $this->route($dialled)['attempts'][0]['dial_number'], "routed {$dialled}");
+        }
+    }
+
+    public function test_a_service_code_can_be_sent_as_a_full_number(): void
+    {
+        // 611 matches only a 611 rate, not Australia's 61.
+        $this->rate($this->sell, '61', '0.200');
+        $this->assertSame('no_sell_rate', $this->route('611')['reason']);
+
+        $this->rate($this->sell, '611', '0');
+        $t = $this->vendor('Support', '0', prefix: '611');
+        $t->carrierRules()->create(['name' => 'Support', 'cut_digits' => '611', 'add_digits' => '19058507060', 'max_length' => 3]);
+
+        $result = $this->route('611');
+        $this->assertSame('ok', $result['status']);
+        $this->assertSame('19058507060', $result['attempts'][0]['dial_number']);
+    }
+
     public function test_vendors_costing_more_than_the_sell_rate_are_skipped(): void
     {
         $this->vendor('Loss', '0.080');
