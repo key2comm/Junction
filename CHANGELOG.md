@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## v2.0.1 (2026-12-04)
 
 ### Fixed
-- **Device Status showed every device as Unknown.** The web server isn't allowed to talk to FreeSWITCH (SELinux), so the page couldn't read the registrations. The scheduler now reads them every 15 seconds and the page shows that reading, as System health does. If the reading stops coming, the page says the scheduler isn't running instead of guessing.
+- **Fixed issue with Device Status devices not showing registered when they were connected.** The web server isn't allowed to talk to FreeSWITCH (SELinux), so the page couldn't read the registrations and showed every device as Unknown. The scheduler now reads them every 15 seconds and the page shows that reading, as System health does. If the reading stops coming, the page says the scheduler isn't running.
 
 ## v2.0.0 (2026-12-04)
 
