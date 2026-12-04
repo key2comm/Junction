@@ -42,7 +42,7 @@ final class AdminAreas
             'vendor-invoices.*', 'billing.edit', 'billing.update',
         ],
         self::ROUTING => [
-            'carriers.*', 'trunks.*', 'rate-decks.*', 'tariffs.*', 'carrier-rates.*', 'endpoints.*', 'dids.*', 'did-import.*',
+            'carriers.*', 'trunks.*', 'rate-decks.*', 'tariffs.*', 'carrier-rates.*', 'endpoints.*', 'device-status.*', 'dids.*', 'did-import.*',
             'accounts.sip-trunks.*', 'accounts.carrier-rules.*', 'routing-plans.*', 'pbx.*', 'accounts.pbx.*', 'accounts.route-test', 'accounts.ips.*',
             'accounts.blocked-numbers.*',
         ],

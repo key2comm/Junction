@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\BlockedNumberController;
 use App\Http\Controllers\Admin\CarrierRuleController;
 use App\Http\Controllers\Admin\AlertController;
 use App\Http\Controllers\Admin\CdrController;
+use App\Http\Controllers\Admin\DeviceStatusController;
 use App\Http\Controllers\Admin\DidController;
 use App\Http\Controllers\Admin\DidImportController;
 use App\Http\Controllers\Admin\EndpointController;
@@ -144,6 +145,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('trunks', [TrunkController::class, 'index'])->name('trunks.index');
     Route::get('trunks/{trunk}', [TrunkController::class, 'show'])->name('trunks.show');
     // Routing -> PBX/Devices: where customers' calls are delivered.
+    // Routing → Device status: are devices' SIP trunks registered?
+    Route::get('device-status', [DeviceStatusController::class, 'index'])->name('device-status.index');
     Route::resource('endpoints', EndpointController::class)->except(['show']);
     // Routing -> DIDs: numbers providers deliver to us, and where each one goes.
     // DID import (before the resource, so "import" isn't taken for a DID id).

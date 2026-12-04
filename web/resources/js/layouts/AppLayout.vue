@@ -29,6 +29,7 @@ import {
     Moon,
     Phone,
     Server,
+    Wifi,
     PhoneCall,
     Receipt,
     Route,
@@ -73,6 +74,7 @@ import { index as carriers } from '@/routes/carriers';
 import { index as cdrs } from '@/routes/cdrs';
 import { edit as email } from '@/routes/email';
 import { index as endpoints } from '@/routes/endpoints';
+import { index as deviceStatus } from '@/routes/device-status';
 import { index as dids } from '@/routes/dids';
 import { index as firewall } from '@/routes/firewall';
 import { index as invoices } from '@/routes/invoices';
@@ -144,6 +146,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
             { title: 'Tariffs', href: tariffs(), icon: Tags },
             { title: 'Carrier Rates', href: carrierRates(), icon: Tags },
             { title: 'PBX/Devices', href: endpoints(), icon: Server },
+            { title: 'Device Status', href: deviceStatus(), icon: Wifi },
             { title: 'DIDs', href: dids(), icon: Hash },
             { title: 'LCR groups', href: routingPlans(), icon: Route },
         ],
