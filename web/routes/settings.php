@@ -71,6 +71,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('settings/reports/{report}', [ReportController::class, 'destroy'])->name('reports.destroy');
         Route::post('settings/reports/{report}/run', [ReportController::class, 'run'])->middleware('throttle:10,1')->name('reports.run');
         Route::get('settings/report-files/{file}', [ReportController::class, 'download'])->name('reports.files.download');
+        Route::get('settings/report-files/{file}/view', [ReportController::class, 'view'])->name('reports.files.view');
         Route::delete('settings/report-files/{file}', [ReportController::class, 'destroyFile'])->name('reports.files.destroy');
     });
 

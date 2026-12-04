@@ -16,6 +16,8 @@ type Account = { id: number; name: string; code: string };
 type Schedule = {
     id: number;
     name: string;
+    kind: 'summary' | 'calls';
+    options: { sections?: string[]; ai?: string | null } | null;
     enabled: boolean;
     frequency: string;
     timezone: string;
@@ -41,13 +43,17 @@ const props = defineProps<{
     directions: Record<string, string>;
     statuses: Record<string, string>;
     mailConfigured: boolean;
+    kinds: Record<'summary' | 'calls', string>;
+    sections: Record<string, string>;
+    billing: boolean;
+    aiProviders: { id: string; label: string }[];
 }>();
 
 defineOptions({
     layout: (props: { schedule: { id: number; name: string } | null }) => ({
         breadcrumbs: [
-            { title: 'Scheduled reports', href: index() },
-            { title: props.schedule ? props.schedule.name : 'New schedule', href: create() },
+            { title: 'Reports', href: index() },
+            { title: props.schedule ? props.schedule.name : 'New report', href: create() },
         ],
     }),
 });
@@ -55,21 +61,43 @@ defineOptions({
 const s = props.schedule;
 const f = s?.filters ?? {};
 const sftp = ref(s?.sftp_enabled ?? false);
+const kind = ref<'summary' | 'calls'>(s?.kind ?? 'summary');
+// A new summary has every section; Revenue only means something with billing on.
+const chosen = s?.options?.sections ?? Object.keys(props.sections).filter((k) => k !== 'billing' || props.billing);
+const sectionHints: Record<string, string> = {
+    traffic: 'Total calls, received, made, minutes, ASR and ACD, compared with the period before',
+    top_customers: 'By minutes',
+    top_carriers: 'By minutes carried',
+    top_destinations: 'Where calls went, by minutes',
+    busiest_hours: 'Calls in each hour of the day, and the peak',
+    failures: "Why calls weren't answered, and carriers answering with errors",
+    abuse: 'Calls from unknown IPs (scanners), refused calls, mostly-short calls, sudden spikes',
+    quality: 'Carriers with the lowest answer rates and slowest connects',
+    billing: 'Revenue, cost and margin',
+    alerts: 'Fraud and problem alerts raised in the period',
+};
 const action = s ? ReportController.update.form(s.id) : ReportController.store.form();
 // New schedules start in the user's own time zone (Settings → Profile).
 const tz = s?.timezone ?? (props.timezones.includes(timeZone.value) ? timeZone.value : 'UTC');
 </script>
 
 <template>
-    <Head :title="s ? `Edit ${s.name}` : 'New schedule'" />
+    <Head :title="s ? `Edit ${s.name}` : 'New report'" />
 
     <Form v-bind="action" class="ss-stack-4 ss-maxw-3xl" v-slot="{ errors, processing }">
-        <Heading variant="small" :title="s ? `Edit ${s.name}` : 'New scheduled report'" description="A call records (CDR) CSV, the same columns as the Call records export." />
+        <Heading variant="small" :title="s ? `Edit ${s.name}` : 'New report'" description="Made for every day, week or month that ends, kept on this server and emailed to whoever you choose." />
 
         <section class="card card-body ss-grid gap-3 ss-cols-sm-2">
+            <fieldset class="ss-grid gap-1 ss-span-sm-2">
+                <legend class="form-label mb-1">Type</legend>
+                <label v-for="(label, k) in kinds" :key="k" class="d-flex align-items-center gap-2">
+                    <input v-model="kind" type="radio" name="kind" :value="k" class="form-check-input m-0" /> {{ label }}
+                </label>
+                <InputError :message="errors.kind" />
+            </fieldset>
             <div class="ss-grid gap-1 ss-span-sm-2">
                 <Label for="name">Name</Label>
-                <Input id="name" name="name" :default-value="s?.name" required maxlength="100" placeholder="e.g. Daily CDRs, all customers" />
+                <Input id="name" name="name" :default-value="s?.name" required maxlength="100" :placeholder="kind === 'summary' ? 'e.g. Daily summary' : 'e.g. Daily CDRs, all customers'" />
                 <InputError :message="errors.name" />
             </div>
             <div class="ss-grid gap-1">
@@ -101,7 +129,33 @@ const tz = s?.timezone ?? (props.timezones.includes(timeZone.value) ? timeZone.v
             </div>
         </section>
 
-        <section class="card card-body ss-stack-3">
+        <section v-if="kind === 'summary'" class="card card-body ss-stack-3">
+            <div>
+                <h2 class="fw-semibold fs-4 mb-1">What the summary includes</h2>
+                <p class="small text-secondary mb-0">For the whole switch, over the report's period.</p>
+            </div>
+            <div class="ss-grid gap-2 ss-cols-sm-2">
+                <label v-for="(label, k) in sections" :key="k" class="d-flex align-items-start gap-2" :class="{ 'opacity-50': k === 'billing' && !billing }">
+                    <input type="checkbox" name="sections[]" :value="k" :checked="chosen.includes(k)" :disabled="k === 'billing' && !billing" class="form-check-input m-0 mt-1" />
+                    <span>{{ label }}<span class="d-block small text-secondary">{{ k === 'billing' && !billing ? 'Billing is off (Settings → Billing)' : sectionHints[k] }}</span></span>
+                </label>
+            </div>
+            <InputError :message="errors.sections" />
+            <div class="ss-grid gap-1">
+                <Label for="ai">AI analysis</Label>
+                <select id="ai" name="ai" :class="selectClass" class="w-auto">
+                    <option value="">None</option>
+                    <option v-for="p in aiProviders" :key="p.id" :value="p.id" :selected="p.id === (s ? s.options?.ai : aiProviders[0]?.id)">{{ p.label }}</option>
+                </select>
+                <p class="small text-secondary mb-0">
+                    <template v-if="aiProviders.length">The AI reads the summary's figures (totals only, no individual calls) and writes what went well, problems, signs of abuse or bad users, and recommendations.</template>
+                    <template v-else>Add a ChatGPT or Claude API key in Settings → API Keys to have the AI comment on each report.</template>
+                </p>
+                <InputError :message="errors.ai" />
+            </div>
+        </section>
+
+        <section v-else class="card card-body ss-stack-3">
             <div>
                 <h2 class="fw-semibold fs-4 mb-1">Which calls</h2>
                 <p class="small text-secondary mb-0">Leave all on "All" for every call.</p>
@@ -144,7 +198,8 @@ const tz = s?.timezone ?? (props.timezones.includes(timeZone.value) ? timeZone.v
             <div>
                 <h2 class="fw-semibold fs-4 mb-1">Email</h2>
                 <p class="small text-secondary mb-0">
-                    Optional. The CSV is attached (files over 10 MB get a link to this page instead).
+                    <template v-if="kind === 'summary'">Who receives the report: it is sent as the email itself.</template>
+                    <template v-else>Optional. The CSV is attached (files over 10 MB get a link to this page instead).</template>
                     <template v-if="!mailConfigured">
                         Email isn't set up yet: <Link :href="editEmail()" class="fw-medium">Settings → Email (SMTP)</Link>.
                     </template>
@@ -210,7 +265,7 @@ const tz = s?.timezone ?? (props.timezones.includes(timeZone.value) ? timeZone.v
         </section>
 
         <div class="d-flex gap-2">
-            <Button :disabled="processing">{{ s ? 'Save changes' : 'Create schedule' }}</Button>
+            <Button :disabled="processing">{{ s ? 'Save changes' : 'Create report' }}</Button>
             <Button variant="ghost" as-child><Link :href="index()">Cancel</Link></Button>
         </div>
     </Form>

@@ -3,8 +3,13 @@
 namespace App\Services;
 
 use App\Mail\ScheduledReportMail;
+use App\Mail\SummaryReportMail;
 use App\Models\ReportFile;
 use App\Models\ReportSchedule;
+use App\Services\Ai\AiClient;
+use App\Services\Ai\AiException;
+use App\Services\Ai\ReportAnalysis;
+use App\Support\AiSettings;
 use App\Support\CdrFilters;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Mail;
@@ -52,16 +57,21 @@ class ReportRunner
             'monthly' => $local->format('Y-m'),
             default => $local->format('Y-m-d'),
         };
-        $filename = sprintf('%s-%s.csv', Str::slug($schedule->name) ?: 'report', $label);
+        $filename = sprintf('%s-%s.%s', Str::slug($schedule->name) ?: 'report', $label, $schedule->isSummary() ? 'html' : 'csv');
         $path = "reports/{$schedule->id}/{$filename}";
 
         $disk = Storage::disk('local');
         $disk->makeDirectory("reports/{$schedule->id}");
-        $out = fopen($disk->path($path), 'w');
-        try {
-            $rows = CdrCsv::write($out, new CdrFilters($start, $end, array_filter($schedule->filters ?? [], fn ($v) => $v !== null && $v !== '')));
-        } finally {
-            fclose($out);
+        if ($schedule->isSummary()) {
+            [$html, $rows] = $this->summary($schedule, $start, $end);
+            $disk->put($path, $html);
+        } else {
+            $out = fopen($disk->path($path), 'w');
+            try {
+                $rows = CdrCsv::write($out, new CdrFilters($start, $end, array_filter($schedule->filters ?? [], fn ($v) => $v !== null && $v !== '')));
+            } finally {
+                fclose($out);
+            }
         }
 
         $file = ReportFile::query()->updateOrCreate(
@@ -83,7 +93,7 @@ class ReportRunner
                 if (! MailSettings::fresh()) {
                     throw new RuntimeException('email (SMTP) is not set up under Settings → Email.');
                 }
-                Mail::to($schedule->emailAddresses())->send(new ScheduledReportMail($schedule, $file));
+                Mail::to($schedule->emailAddresses())->send($schedule->isSummary() ? new SummaryReportMail($schedule, $file) : new ScheduledReportMail($schedule, $file));
                 $file->emailed_at = now();
             } catch (Throwable $e) {
                 $errors[] = 'Email: '.$e->getMessage();
@@ -99,6 +109,49 @@ class ReportRunner
         }
         $file->error = $errors === [] ? null : mb_substr(implode(' ', $errors), 0, 2000);
         $file->save();
+    }
+
+    /**
+     * A summary report's HTML: the period's figures (SummaryReport) and, when
+     * the schedule names an AI with a key, its analysis of them. An AI
+     * problem never stops the report: it says why there's no analysis.
+     *
+     * @return array{0: string, 1: int} the HTML, and the number of calls in the period
+     */
+    public function summary(ReportSchedule $schedule, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $tz = $schedule->timezone ?: 'UTC';
+        $sections = $schedule->options['sections'] ?? array_keys(SummaryReport::SECTIONS);
+        $data = app(SummaryReport::class)->build($start, $end, $tz, $sections);
+        $localFrom = $start->setTimezone($tz);
+        $localTo = $end->setTimezone($tz)->subSecond();
+        $periodLabel = $localFrom->isSameDay($localTo) ? $localFrom->format('l j F Y') : $localFrom->format('j M Y').' to '.$localTo->format('j M Y');
+
+        $analysis = $aiNote = $aiLabel = null;
+        if ($provider = $schedule->aiProvider()) {
+            try {
+                $figures = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $reply = AiClient::for($provider)->reply(ReportAnalysis::SYSTEM,
+                    [['role' => 'user', 'content' => "Report: {$schedule->name}\nPeriod: {$periodLabel} ({$tz})\n\n```json\n{$figures}\n```"]], 8000);
+                $analysis = Str::markdown($reply->text, ['html_input' => 'escape', 'allow_unsafe_links' => false]);
+                $aiLabel = (AiSettings::PROVIDERS[$provider]['label'] ?? $provider).', '.$reply->model;
+            } catch (AiException $e) {
+                $aiNote = 'No AI analysis this time: '.$e->getMessage();
+            } catch (Throwable $e) {
+                report($e);
+                $aiNote = 'No AI analysis this time: something went wrong asking the AI.';
+            }
+        } elseif (! empty($schedule->options['ai'])) {
+            $aiNote = 'No AI analysis: the API key for it was removed (Settings → API Keys).';
+        }
+
+        $html = view('reports.summary', [
+            'schedule' => $schedule, 'data' => $data, 'sections' => SummaryReport::SECTIONS, 'periodLabel' => $periodLabel, 'timezone' => $tz,
+            'host' => config('softswitch.hostname') ?: parse_url((string) config('app.url'), PHP_URL_HOST),
+            'analysis' => $analysis, 'aiNote' => $aiNote, 'aiLabel' => $aiLabel,
+        ])->render();
+
+        return [$html, (int) ($data['traffic']['calls'] ?? 0)];
     }
 
     /** Upload to <sftp_path>/<filename> (the directory is made if needed). */

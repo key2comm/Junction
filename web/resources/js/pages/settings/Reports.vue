@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { Form, Head, Link, router } from '@inertiajs/vue3';
-import { Download, Pencil, Play, Plus, Trash2 } from '@lucide/vue';
+import { Download, Eye, Pencil, Play, Plus, Trash2 } from '@lucide/vue';
 import ReportController from '@/actions/App/Http/Controllers/Settings/ReportController';
 import Heading from '@/components/Heading.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { dateTime } from '@/lib/format';
 import { create, edit, index } from '@/routes/reports';
-import { download } from '@/routes/reports/files';
+import { download, view } from '@/routes/reports/files';
 
 type Schedule = {
     id: number;
     name: string;
+    kind: 'summary' | 'calls';
+    ai: string | null;
     enabled: boolean;
     frequency: string;
     timezone: string;
@@ -40,11 +42,12 @@ type File = {
 
 defineProps<{ schedules: Schedule[]; files: File[]; frequencies: Record<string, string> }>();
 
-defineOptions({ layout: { breadcrumbs: [{ title: 'Scheduled reports', href: index() }] } });
+defineOptions({ layout: { breadcrumbs: [{ title: 'Reports', href: index() }] } });
 
 function remove(s: Schedule) {
     if (confirm(`Delete the schedule ${s.name} and its ${s.files_count} saved report(s)?`)) router.delete(ReportController.destroy.url(s.id));
 }
+const isHtml = (f: File) => f.filename.endsWith('.html');
 const size = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 const day = (iso: string, tz: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: tz }).format(new Date(iso));
 // The period's last day (the end is the next period's start).
@@ -52,18 +55,18 @@ const lastDay = (iso: string, tz: string) => day(new Date(new Date(iso).getTime(
 </script>
 
 <template>
-    <Head title="Scheduled reports" />
+    <Head title="Reports" />
 
-    <h1 class="visually-hidden">Scheduled reports</h1>
+    <h1 class="visually-hidden">Reports</h1>
 
     <section class="ss-stack-3">
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
             <Heading
                 variant="small"
-                title="Scheduled reports"
-                description="Call records (CDR) CSV files made every day, week or month for the period that just ended, kept on this server, and optionally emailed and uploaded by SFTP."
+                title="Reports"
+                description="Made every day, week or month for the period that just ended, kept on this server, and emailed to whoever you choose (and optionally uploaded by SFTP). A summary gives the totals, top users, problems and signs of abuse, with an AI analysis; a call records report is the CSV of every call."
             />
-            <Button as-child><Link :href="create()"><Plus class="icon" /> New schedule</Link></Button>
+            <Button as-child><Link :href="create()"><Plus class="icon" /> New report</Link></Button>
         </div>
 
         <div class="card table-responsive">
@@ -81,7 +84,10 @@ const lastDay = (iso: string, tz: string) => day(new Date(new Date(iso).getTime(
                     <tr v-for="s in schedules" :key="s.id" :class="{ 'opacity-50': !s.enabled }">
                         <td>
                             {{ s.name }} <Badge v-if="!s.enabled" variant="secondary" class="ms-1">paused</Badge>
-                            <div class="small text-secondary">{{ s.filters.length ? s.filters.join(' · ') : 'All calls' }}</div>
+                            <div class="small text-secondary">
+                                <template v-if="s.kind === 'summary'">Summary{{ s.ai ? ` · AI analysis by ${s.ai}` : '' }}</template>
+                                <template v-else>Call records CSV · {{ s.filters.length ? s.filters.join(' · ') : 'all calls' }}</template>
+                            </div>
                         </td>
                         <td class="small">
                             {{ frequencies[s.frequency] }}
@@ -106,7 +112,7 @@ const lastDay = (iso: string, tz: string) => day(new Date(new Date(iso).getTime(
                         </td>
                     </tr>
                     <tr v-if="schedules.length === 0">
-                        <td colspan="5" class="text-center text-secondary">No schedules yet.</td>
+                        <td colspan="5" class="text-center text-secondary">No reports yet. Create one with New report.</td>
                     </tr>
                 </tbody>
             </table>
@@ -130,7 +136,7 @@ const lastDay = (iso: string, tz: string) => day(new Date(new Date(iso).getTime(
                 <tbody>
                     <tr v-for="f in files" :key="f.id">
                         <td>
-                            <a :href="download(f.id).url" class="font-monospace small">{{ f.filename }}</a>
+                            <a :href="isHtml(f) ? view(f.id).url : download(f.id).url" :target="isHtml(f) ? '_blank' : undefined" class="font-monospace small">{{ f.filename }}</a>
                             <div class="small text-secondary">{{ f.schedule.name }}</div>
                         </td>
                         <td class="small text-nowrap">
@@ -147,6 +153,7 @@ const lastDay = (iso: string, tz: string) => day(new Date(new Date(iso).getTime(
                             <span v-if="!f.emailed_at && !f.uploaded_at && !f.error" class="text-secondary">Saved only</span>
                         </td>
                         <td class="text-end text-nowrap">
+                            <Button v-if="isHtml(f)" size="sm" variant="ghost" as-child><a :href="view(f.id).url" target="_blank" rel="noopener" :aria-label="`View ${f.filename}`"><Eye class="icon" /></a></Button>
                             <Button size="sm" variant="ghost" as-child><a :href="download(f.id).url" :aria-label="`Download ${f.filename}`"><Download class="icon" /></a></Button>
                             <Form v-bind="ReportController.destroyFile.form(f.id)" class="d-inline" v-slot="{ processing }">
                                 <Button size="sm" variant="ghost" :disabled="processing" :aria-label="`Delete ${f.filename}`"><Trash2 class="icon" /></Button>

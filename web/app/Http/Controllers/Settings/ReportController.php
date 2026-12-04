@@ -7,6 +7,10 @@ use App\Jobs\RunReport;
 use App\Models\Account;
 use App\Models\ReportFile;
 use App\Models\ReportSchedule;
+use App\Services\SummaryReport;
+use App\Support\AiSettings;
+use App\Support\Billing;
+use Illuminate\Http\Response as HttpResponse;
 use App\Services\MailSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,7 +39,8 @@ class ReportController extends Controller
 
         return Inertia::render('settings/Reports', [
             'schedules' => $schedules->map(fn (ReportSchedule $s) => [
-                ...$s->only(['id', 'name', 'enabled', 'frequency', 'timezone', 'retention_days', 'sftp_enabled', 'sftp_host', 'last_run_at', 'last_error', 'files_count']),
+                ...$s->only(['id', 'name', 'kind', 'enabled', 'frequency', 'timezone', 'retention_days', 'sftp_enabled', 'sftp_host', 'last_run_at', 'last_error', 'files_count']),
+                'ai' => $s->aiProvider() !== null ? (AiSettings::PROVIDERS[$s->aiProvider()]['label'] ?? null) : null,
                 'emails' => $s->emailAddresses(),
                 'filters' => array_values(array_filter([
                     ($id = $s->filters['customer'] ?? null) ? 'Customer '.($customers[$id] ?? "#{$id}") : null,
@@ -69,7 +74,7 @@ class ReportController extends Controller
     {
         return Inertia::render('settings/ReportForm', [
             'schedule' => [
-                ...$report->only(['id', 'name', 'enabled', 'frequency', 'timezone', 'filters', 'retention_days', 'email_to',
+                ...$report->only(['id', 'name', 'kind', 'options', 'enabled', 'frequency', 'timezone', 'filters', 'retention_days', 'email_to',
                     'sftp_enabled', 'sftp_host', 'sftp_port', 'sftp_username', 'sftp_path', 'sftp_fingerprint']),
                 'has_password' => $report->getRawOriginal('sftp_password') !== null,
                 'has_key' => $report->getRawOriginal('sftp_private_key') !== null,
@@ -97,7 +102,8 @@ class ReportController extends Controller
 
     public function run(ReportSchedule $report): RedirectResponse
     {
-        RunReport::dispatch($report->id);
+        // A summary with an AI analysis waits on the AI: its own worker, so other jobs don't wait.
+        RunReport::dispatch($report->id)->onQueue($report->aiProvider() !== null ? 'ai' : 'default');
         [$start, $end] = $report->lastPeriod();
         $tz = $report->timezone ?: 'UTC';
         Inertia::flash('toast', ['type' => 'success', 'message' => sprintf('Making the report for %s to %s (%s). It appears below in a moment.',
@@ -110,7 +116,20 @@ class ReportController extends Controller
     {
         abort_unless(Storage::disk('local')->exists($file->path), 404);
 
-        return Storage::disk('local')->download($file->path, $file->filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        return Storage::disk('local')->download($file->path, $file->filename,
+            ['Content-Type' => str_ends_with($file->filename, '.html') ? 'text/html; charset=UTF-8' : 'text/csv; charset=UTF-8']);
+    }
+
+    /** A summary report, shown in the browser: our own HTML, locked down (no scripts, nothing loaded). */
+    public function view(ReportFile $file): HttpResponse
+    {
+        abort_unless(str_ends_with($file->filename, '.html') && Storage::disk('local')->exists($file->path), 404);
+
+        return response((string) Storage::disk('local')->get($file->path), 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function destroyFile(ReportFile $file): RedirectResponse
@@ -131,6 +150,11 @@ class ReportController extends Controller
             'directions' => self::DIRECTIONS,
             'statuses' => self::STATUSES,
             'mailConfigured' => MailSettings::configured(),
+            'kinds' => ReportSchedule::KINDS,
+            'sections' => SummaryReport::SECTIONS,
+            'billing' => Billing::enabled(),
+            // AIs with a key, for the summary's analysis.
+            'aiProviders' => collect(AiSettings::forPage())->where('configured', true)->map(fn ($p) => ['id' => $p['id'], 'label' => $p['label']])->values(),
         ];
     }
 
@@ -138,6 +162,7 @@ class ReportController extends Controller
     {
         $sftp = $request->boolean('sftp_enabled');
         $request->merge([
+            'kind' => $request->input('kind', 'calls'), // reports made before summaries existed were all call records
             'enabled' => $request->boolean('enabled'),
             'sftp_enabled' => $sftp,
             'sftp_host' => trim((string) $request->input('sftp_host')) ?: null,
@@ -145,6 +170,10 @@ class ReportController extends Controller
         ]);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
+            'kind' => ['required', Rule::in(array_keys(ReportSchedule::KINDS))],
+            'sections' => ['array'],
+            'sections.*' => [Rule::in(array_keys(SummaryReport::SECTIONS))],
+            'ai' => ['nullable', Rule::in(AiSettings::configured())],
             'enabled' => ['boolean'],
             'frequency' => ['required', Rule::in(array_keys(ReportSchedule::FREQUENCIES))],
             'timezone' => ['required', 'timezone:all'],
@@ -166,7 +195,11 @@ class ReportController extends Controller
         ], [
             'sftp_host.regex' => 'Enter a host name or IP address.',
             'sftp_path.not_regex' => 'Use a plain directory path (no "..").',
+            'ai.in' => 'Add an API key for that AI in Settings → API Keys first.',
         ]);
+        if ($data['kind'] === 'summary' && ($data['sections'] ?? []) === []) {
+            throw ValidationException::withMessages(['sections' => 'Choose at least one section for the summary.']);
+        }
 
         $emails = array_values(array_filter(array_map('trim', preg_split('/[,;\s]+/', (string) ($data['email_to'] ?? '')) ?: [])));
         foreach ($emails as $email) {
@@ -176,6 +209,12 @@ class ReportController extends Controller
         }
 
         $out = [
+            'kind' => $data['kind'],
+            // Summaries: their sections (in the report's order) and the AI that writes the analysis.
+            'options' => $data['kind'] === 'summary' ? [
+                'sections' => array_values(array_intersect(array_keys(SummaryReport::SECTIONS), $data['sections'] ?? [])),
+                'ai' => $data['ai'] ?? null,
+            ] : null,
             ...collect($data)->only(['name', 'enabled', 'frequency', 'timezone', 'retention_days', 'sftp_enabled', 'sftp_host', 'sftp_username', 'sftp_path', 'sftp_fingerprint'])->all(),
             'sftp_port' => $data['sftp_port'] ?? 22,
             'filters' => array_filter($data['filters'] ?? [], fn ($v) => $v !== null && $v !== ''),
