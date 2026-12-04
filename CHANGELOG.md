@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Failover device** (Routing → PBX/Devices → a device): if a call to the device can't connect (offline, an error, or its SIP trunk isn't registered), it goes to another device of the same customer instead, which then follows its own settings (its call flow, or its own failover). Busy and unanswered calls don't fail over. The failover must be another of the customer's devices that calls are sent to; a device can't fail over to itself or in a loop, and a device that others fail over to can't be deleted or switched to receiving calls until they're changed.
+
 ## v1.1.0 (2026-11-25)
 
 ### Security

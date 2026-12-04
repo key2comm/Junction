@@ -35,7 +35,7 @@ class EndpointController extends Controller
         $didCounts = PbxDid::query()->where('destination->type', 'endpoint')
             ->selectRaw("destination->>'target' AS id, count(*) AS n")->groupByRaw("destination->>'target'")->pluck('n', 'id');
 
-        $endpoints = Endpoint::query()->with('account:id,name,code')->withCount('rules')
+        $endpoints = Endpoint::query()->with(['account:id,name,code', 'failover:id,name'])->withCount('rules')
             ->when($account, fn ($q) => $q->where('account_id', $account))
             ->when($kind, fn ($q) => $q->where('kind', $kind))
             ->orderBy('kind')->orderBy('name')->get()
@@ -86,8 +86,8 @@ class EndpointController extends Controller
         return Inertia::render('endpoints/Form', [
             'endpoint' => [
                 ...$endpoint->only(['id', 'account_id', 'kind', 'mode', 'name', 'enabled', 'hosts', 'transport', 'port', 'delivery', 'flow',
-                    'forward_number', 'ring_seconds', 'pbx_destination', 'codecs', 'caller_id_number', 'add_one', 'match_dids', 'forward_caller_id',
-                    'max_inbound', 'max_outbound', 'max_total', 'notes', 'sip_username']),
+                    'forward_number', 'failover_endpoint_id', 'ring_seconds', 'pbx_destination', 'codecs', 'caller_id_number', 'add_one', 'match_dids',
+                    'forward_caller_id', 'max_inbound', 'max_outbound', 'max_total', 'notes', 'sip_username']),
                 'sip_password' => $endpoint->sip_password,
                 'rules' => $endpoint->rules->map(fn (EndpointRule $r) => $r->only(['type', 'value']))->values(),
                 'dids' => $this->didCount($endpoint),
@@ -118,6 +118,9 @@ class EndpointController extends Controller
         $dids = PbxDid::query()->where('destination->type', 'endpoint')->where('destination->target', (string) $endpoint->id)->orderBy('number')->pluck('number');
         if ($dids->isNotEmpty()) {
             throw ValidationException::withMessages(['confirm' => $dids->count().' DID(s) still send calls here ('.$dids->take(5)->implode(', ').($dids->count() > 5 ? '…' : '').'). Point them somewhere else first.']);
+        }
+        if ($names = $this->failoverSources($endpoint)) {
+            throw ValidationException::withMessages(['confirm' => "{$names} fail(s) over to this device. Choose another failover there first."]);
         }
         $endpoint->delete();
         Inertia::flash('toast', ['type' => 'success', 'message' => "{$endpoint->name} deleted."]);
@@ -153,6 +156,8 @@ class EndpointController extends Controller
         $ringsHosts = $delivery === 'sip' || in_array($flow, Endpoint::RINGING_FLOWS, true);
         $needsHosts = $ringsHosts && ! $login && ! $receiving;
         $forwards = $flow !== null && $flow !== 'pbx';
+        // A device that is rung can fail over to another device of the customer when it can't be reached.
+        $canFailover = $isDevice && ! $receiving && $ringsHosts;
 
         $data = $request->validate([
             'account_id' => [$isDevice ? 'required' : 'nullable', 'integer', Rule::exists('accounts', 'id')->where('is_customer', true)],
@@ -170,6 +175,8 @@ class EndpointController extends Controller
             'port' => ['nullable', 'integer', 'between:1,65535'],
             'ring_seconds' => ['nullable', 'integer', 'between:5,120'],
             'forward_number' => [$forwards ? 'required' : 'nullable', 'regex:/^[1-9][0-9]{9,14}$/'],
+            'failover_endpoint_id' => ['nullable', 'integer', Rule::exists('endpoints', 'id')
+                ->where('kind', 'device')->where('mode', 'sending')->where('account_id', $request->integer('account_id'))],
             'codecs' => ['required', 'array', 'min:1'],
             'caller_id_number' => ['nullable', 'regex:/^\+?[0-9]{3,15}$/'],
             'forward_caller_id' => ['nullable', 'in:original,endpoint'],
@@ -188,6 +195,7 @@ class EndpointController extends Controller
             'rules.required' => 'Add at least one rule, or recognise calls by the customer\'s DIDs.',
             'forward_number.required' => 'Enter the number to forward to.',
             'forward_number.regex' => 'Enter the full number with country code, e.g. 14165551234.',
+            'failover_endpoint_id.exists' => 'Choose another device of this customer that calls are sent to.',
             'caller_id_number.regex' => 'A caller ID is 3 to 15 digits.',
             'codecs.required' => 'Choose at least one codec.',
             'sip_username.regex' => 'Use 3-64 letters, digits, dots, dashes or underscores.',
@@ -214,6 +222,15 @@ class EndpointController extends Controller
                 throw ValidationException::withMessages([$field => "{$r['value']} already identifies {$owner->endpoint->name}."]);
             }
             $rules[$key] = $r;
+        }
+        $failover = $canFailover ? ($data['failover_endpoint_id'] ?? null) : null;
+        if ($failover !== null) {
+            $this->checkFailover($endpoint, (int) $failover, $flow);
+        }
+        // Devices failing over to this one need it to stay a device of the same customer that calls are sent to.
+        if ($endpoint && ($receiving || ! $isDevice || (int) ($data['account_id'] ?? 0) !== (int) $endpoint->account_id)
+            && ($names = $this->failoverSources($endpoint))) {
+            throw ValidationException::withMessages([$receiving ? 'mode' : 'account_id' => "{$names} fail(s) over to this device. Choose another failover there first."]);
         }
         if ($receiving && $endpoint && ($dids = $this->didCount($endpoint))) {
             throw ValidationException::withMessages(['mode' => "{$dids} DID(s) send calls to this device. Point them somewhere else before it only receives calls."]);
@@ -246,6 +263,7 @@ class EndpointController extends Controller
             'port' => $data['port'] ?? 5060,
             'ring_seconds' => $data['ring_seconds'] ?? 25,
             'forward_number' => $forwards ? $data['forward_number'] : null,
+            'failover_endpoint_id' => $failover,
             'forward_caller_id' => $data['forward_caller_id'] ?? 'original',
             'pbx_destination' => $pbxDestination,
             'codecs' => $data['codecs'],
@@ -262,6 +280,33 @@ class EndpointController extends Controller
             'sip_username' => $login ? $data['sip_username'] : null,
             'sip_password' => $login ? $data['sip_password'] : null,
         ], array_values($rules)];
+    }
+
+    /** Not itself, not with "Call failed to connect" (that forwards instead), and no loop back to this device. */
+    private function checkFailover(?Endpoint $endpoint, int $failover, ?string $flow): void
+    {
+        $field = 'failover_endpoint_id';
+        if ($flow === 'failed') {
+            throw ValidationException::withMessages([$field => 'The "Call failed to connect" call flow already forwards failed calls. Use one or the other.']);
+        }
+        if ($endpoint === null) {
+            return; // a new device: nothing can fail over to it yet
+        }
+        $seen = [];
+        for ($id = $failover; $id !== null && ! isset($seen[$id]); $id = Endpoint::query()->whereKey($id)->value('failover_endpoint_id')) {
+            if ($id === $endpoint->id) {
+                throw ValidationException::withMessages([$field => $failover === $endpoint->id
+                    ? "A device can't fail over to itself."
+                    : 'That device already fails over (directly or in turn) to this one: calls would go round in a loop.']);
+            }
+            $seen[$id] = true;
+        }
+    }
+
+    /** The names of the devices that fail over to this one ("" when none). */
+    private function failoverSources(Endpoint $endpoint): string
+    {
+        return $endpoint->failoverFor()->orderBy('name')->pluck('name')->implode(', ');
     }
 
     private function didCount(Endpoint $endpoint): int
@@ -310,6 +355,9 @@ class EndpointController extends Controller
             'connection' => PbxController::connection(),
             // Each customer's own PBX numbers, for the "PBX on this softswitch" flow.
             'pbxNumbers' => $customers->mapWithKeys(fn (Account $a) => [$a->id => $this->pbx->numbers($a)])->filter(fn ($n) => $n->isNotEmpty()),
+            // Failover choices: each customer's devices that calls are sent to.
+            'failoverDevices' => Endpoint::query()->where('kind', 'device')->where('mode', 'sending')->orderBy('name')
+                ->get(['id', 'account_id', 'name', 'enabled'])->groupBy('account_id'),
         ];
     }
 }

@@ -8,6 +8,8 @@
           always              forward straight away
           no_answer/busy/failed  forward when the hosts give that outcome
           pbx                 a destination on this switch's PBX
+        A device that can't be reached (the call fails to connect) goes to
+        its failover device, if it has one, with that device's own settings.
         Forwards go out through the customer's LCR and are billed like their
         other outbound calls (direction pbx_out). The caller's number is passed
         on unless the endpoint says to show its own caller ID.
@@ -22,6 +24,9 @@
 local util = require "softswitch.util"
 
 local M = {}
+
+-- Devices tried after the first one, at most (A fails over to B, B to C...).
+local MAX_FAILOVERS = 5
 
 local NO_ANSWER = { NO_ANSWER = true, NO_USER_RESPONSE = true, ALLOTTED_TIMEOUT = true, PROGRESS_TIMEOUT = true, RECOVERY_ON_TIMER_EXPIRE = true }
 
@@ -141,6 +146,15 @@ function M.deliver(session, u, account_id, endpoint_id, depth)
   end
   if not session:ready() then return end -- the caller hung up
   u.log("INFO", "PBX/Device " .. ep.id .. ": " .. outcome .. (cause and (" (" .. cause .. ")") or ""))
+  -- Couldn't be reached (not busy, not unanswered): its failover device, which
+  -- then follows its own settings. deliver() checks it is the same customer's;
+  -- the hop limit stops a loop the admin UI should already have refused.
+  local failover = tonumber(ep.failover_endpoint_id)
+  if outcome == "failed" and failover and (depth or 0) < MAX_FAILOVERS then
+    u.log("INFO", "PBX/Device " .. ep.id .. ": failing over to PBX/Device " .. failover)
+    u.setvar("softswitch_failover_from", ep.id)
+    return M.deliver(session, u, account_id, failover, (depth or 0) + 1)
+  end
   if ep.delivery == "flow" and ep.flow == outcome then
     return forward(session, u, ep)
   end

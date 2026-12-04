@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
  */
 #[Hidden(['sip_password'])]
 #[Fillable(['account_id', 'kind', 'mode', 'name', 'enabled', 'hosts', 'sip_username', 'sip_password', 'transport', 'port', 'delivery', 'flow',
-    'forward_number', 'ring_seconds', 'pbx_destination', 'codecs', 'caller_id_number', 'add_one', 'match_dids', 'forward_caller_id', 'max_inbound', 'max_outbound',
+    'forward_number', 'failover_endpoint_id', 'ring_seconds', 'pbx_destination', 'codecs', 'caller_id_number', 'add_one', 'match_dids', 'forward_caller_id', 'max_inbound', 'max_outbound',
     'max_total', 'notes'])]
 class Endpoint extends Model
 {
@@ -84,6 +84,18 @@ class Endpoint extends Model
         return $this->belongsTo(Account::class);
     }
 
+    /** Where calls go when this device can't be reached: another device of the same customer. */
+    public function failover(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'failover_endpoint_id');
+    }
+
+    /** Devices that fail over to this one. */
+    public function failoverFor(): HasMany
+    {
+        return $this->hasMany(self::class, 'failover_endpoint_id');
+    }
+
     public function rules(): HasMany
     {
         return $this->hasMany(EndpointRule::class)->orderBy('type')->orderBy('value');
@@ -120,14 +132,15 @@ class Endpoint extends Model
         $hosts = ($this->hosts ?? []) === []
             ? ($this->sip_username ? "SIP trunk {$this->sip_username}" : 'nowhere')
             : implode(', ', $this->hosts).':'.$this->port.' ('.self::TRANSPORTS[$this->transport].')';
+        $failover = $this->failover_endpoint_id ? '; if unreachable: '.($this->failover?->name ?? 'another device') : '';
         if ($this->delivery === 'sip') {
-            return $hosts;
+            return $hosts.$failover;
         }
 
         return match ($this->flow) {
             'always' => "Forward always to {$this->forward_number}",
             'pbx' => 'PBX on this softswitch',
-            default => "{$hosts}; ".strtolower(self::FLOWS[$this->flow]).": forward to {$this->forward_number}",
+            default => "{$hosts}; ".strtolower(self::FLOWS[$this->flow]).": forward to {$this->forward_number}{$failover}",
         };
     }
 
