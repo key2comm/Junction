@@ -69,13 +69,15 @@ class CarrierRuleController extends Controller
             'name' => ['required', 'string', 'max:100'],
             // Dialled numbers reach routing as digits only, so only digits can match.
             'cut_digits' => ['nullable', 'string', 'regex:/^[0-9]{0,32}$/'],
-            'add_digits' => ['nullable', 'string', 'regex:/^\+?[0-9#*]{0,32}$/'],
+            // 32 characters in all, a leading + included (the column's size).
+            'add_digits' => ['nullable', 'string', 'max:32', 'regex:/^\+?[0-9#*]*$/'],
             'min_length' => ['nullable', 'integer', 'min:1', 'max:32'],
             'max_length' => ['nullable', 'integer', 'min:1', 'max:32', 'gte:min_length'],
         ], [
             'name.required' => 'Give the rule a name, e.g. Support or Trinidad.',
             'cut_digits.regex' => 'Cut takes digits only (up to 32): the start of the number as dialled, e.g. 1868.',
-            'add_digits.regex' => 'Add takes digits, # and * (up to 32), optionally starting with +.',
+            'add_digits.regex' => 'Add takes digits, # and *, optionally starting with +.',
+            'add_digits.max' => 'Add can be at most 32 characters, a leading + included.',
             'max_length.gte' => 'Max length can\'t be less than min length.',
         ]);
 

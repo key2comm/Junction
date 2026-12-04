@@ -30,7 +30,7 @@ defineProps<{ rule?: Partial<CarrierRuleValues>; errors: Record<string, string |
         </div>
         <div class="ss-grid gap-1">
             <Label :for="`${idPrefix}_add`">Add</Label>
-            <Input :id="`${idPrefix}_add`" name="add_digits" :default-value="rule?.add_digits ?? ''" maxlength="33" class="font-monospace" placeholder="e.g. 0111868" />
+            <Input :id="`${idPrefix}_add`" name="add_digits" :default-value="rule?.add_digits ?? ''" maxlength="32" class="font-monospace" placeholder="e.g. 0111868" />
             <InputError :message="errors.add_digits" />
         </div>
         <div class="ss-grid gap-1">

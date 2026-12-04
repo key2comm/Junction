@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Account;
 use App\Models\CarrierRule;
 use App\Models\User;
+use App\Support\AdminRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -54,7 +55,33 @@ class CarrierRulesTest extends TestCase
         $post(['add_digits' => '011${x}'])->assertSessionHasErrors('add_digits');
         $post(['min_length' => '10', 'max_length' => '3'])->assertSessionHasErrors('max_length');
         $post(['min_length' => '0'])->assertSessionHasErrors('min_length');
+        // Add holds 32 characters, a leading + included.
+        $post(['add_digits' => '+'.str_repeat('1', 32)])->assertSessionHasErrors('add_digits');
         $this->assertSame(0, CarrierRule::query()->count());
+
+        $post(['add_digits' => '+'.str_repeat('1', 31)])->assertSessionHasNoErrors();
+        $this->assertSame('+'.str_repeat('1', 31), CarrierRule::query()->sole()->add_digits);
+    }
+
+    public function test_billing_admins_can_see_but_not_change_carrier_rules(): void
+    {
+        $carrier = Account::factory()->create(['is_vendor' => true]);
+        $rule = $carrier->ensureCarrierTrunk()->carrierRules()->create(['name' => 'Trinidad', 'cut_digits' => '1868', 'add_digits' => '0111868']);
+        $billing = User::factory()->create(['role' => AdminRole::Billing->value]);
+        $edit = ['name' => 'Changed', 'cut_digits' => '1', 'add_digits' => '9', 'enabled' => '1'];
+
+        $this->actingAs($billing)->get(route('accounts.show', $carrier))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('carrier.rules.0.name', 'Trinidad'));
+        $this->actingAs($billing)->post(route('accounts.carrier-rules.store', $carrier), $edit)->assertRedirect();
+        $this->actingAs($billing)->put(route('accounts.carrier-rules.update', [$carrier, $rule]), $edit)->assertRedirect();
+        $this->actingAs($billing)->delete(route('accounts.carrier-rules.destroy', [$carrier, $rule]))->assertRedirect();
+
+        $this->assertSame([['Trinidad', '1868', '0111868']], CarrierRule::query()->get()->map(fn ($r) => [$r->name, $r->cut_digits, $r->add_digits])->all());
+
+        // Operations runs routing, so it can.
+        $ops = User::factory()->create(['role' => AdminRole::Operations->value]);
+        $this->actingAs($ops)->put(route('accounts.carrier-rules.update', [$carrier, $rule]), $edit)->assertSessionHasNoErrors();
+        $this->assertSame('Changed', $rule->fresh()->name);
     }
 
     public function test_rules_belong_to_their_carrier(): void

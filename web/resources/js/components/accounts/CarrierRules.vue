@@ -18,10 +18,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useAccess } from '@/composables/useAccess';
 
 export type CarrierRule = CarrierRuleValues & { id: number };
 
 const props = defineProps<{ accountId: number; rules: CarrierRule[]; techPrefix: string; stripDigits: number }>();
+
+// Billing and read-only admins see the rules but can't change them (routing area).
+const canEdit = useAccess().can('routing', true);
 
 const editing = ref<CarrierRule | null>(null);
 const editOpen = computed({ get: () => editing.value !== null, set: (open: boolean) => !open && (editing.value = null) });
@@ -92,7 +96,7 @@ function toggle(r: CarrierRule) {
                     <tr v-for="r in rules" :key="r.id" :class="{ 'opacity-50': !r.enabled }">
                         <td>
                             <div class="form-check form-switch m-0">
-                                <input type="checkbox" class="form-check-input" :checked="r.enabled" :aria-label="`${r.enabled ? 'Disable' : 'Enable'} ${r.name}`" @change="toggle(r)" />
+                                <input type="checkbox" class="form-check-input" :checked="r.enabled" :disabled="!canEdit" :aria-label="`${r.enabled ? 'Disable' : 'Enable'} ${r.name}`" @change="toggle(r)" />
                             </div>
                         </td>
                         <td>{{ r.name }} <Badge v-if="!r.enabled" variant="secondary" class="ms-1">disabled</Badge></td>
@@ -101,10 +105,12 @@ function toggle(r: CarrierRule) {
                         <td class="tabular-nums">{{ lengths(r) }}</td>
                         <td class="font-monospace small text-nowrap">{{ example(r) }} → {{ r.add_digits + example(r).slice(r.cut_digits.length) }}</td>
                         <td class="text-end text-nowrap">
+                            <template v-if="canEdit">
                             <Button size="sm" variant="ghost" type="button" :aria-label="`Edit ${r.name}`" @click="editing = r"><Pencil class="icon" /></Button>
                             <Form v-bind="CarrierRuleController.destroy.form([accountId, r.id])" :options="{ preserveScroll: true }" class="d-inline" v-slot="{ processing }">
                                 <Button size="sm" variant="ghost" :disabled="processing" :aria-label="`Remove ${r.name}`"><Trash2 class="icon" /></Button>
                             </Form>
+                            </template>
                         </td>
                     </tr>
                     <tr v-if="rules.length === 0">
@@ -125,7 +131,7 @@ function toggle(r: CarrierRule) {
             </div>
         </div>
 
-        <details class="card card-body">
+        <details v-if="canEdit" class="card card-body">
             <summary class="fw-medium">Add carrier rule</summary>
             <p class="small text-secondary mt-2 mb-0">
                 Examples: <b>Support</b>, Cut <span class="font-monospace">611</span>, Add <span class="font-monospace">19058507060</span>, Max length 3 (only 611 itself).
