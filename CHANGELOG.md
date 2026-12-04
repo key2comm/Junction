@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Device Status** (Routing → Device Status): every device reached over a SIP trunk (username & password), with whether it is connected (registered with the switch) right now, where it registered from and its PBX software. Not-connected devices are listed first, and the page checks again every 15 seconds.
+
 ## v1.1.0 (2026-11-25)
 
 ### Security
