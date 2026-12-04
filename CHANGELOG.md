@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.0.0 (2026-12-04)
 
 ### Added
 - **Carrier rules** (on each carrier's page): change the number sent to that carrier only. A rule has a name, Cut, Add and an optional min and max length: when a dialled number starts with Cut and its length fits, Cut is replaced by Add. For example Cut `611`, Add `19058507060` sends calls to 611 to a support number, and Cut `1868`, Add `0111868` sends Trinidad in the carrier's international format. The longest matching Cut wins. Rules can be switched on and off, and a "Try a number" box shows what would be sent.
