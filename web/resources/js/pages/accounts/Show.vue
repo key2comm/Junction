@@ -28,6 +28,8 @@ import { show as showDeck } from '@/routes/rate-decks';
 import GatewayController from '@/actions/App/Http/Controllers/Admin/GatewayController';
 import SipTrunkFields from '@/components/accounts/SipTrunkFields.vue';
 import type { SipTrunkValues } from '@/components/accounts/SipTrunkFields.vue';
+import CarrierRules from '@/components/accounts/CarrierRules.vue';
+import type { CarrierRule } from '@/components/accounts/CarrierRules.vue';
 
 type Account = {
     id: number;
@@ -70,6 +72,7 @@ const props = defineProps<{
         strip_digits: number;
         routes_count: number;
         sip_trunks: (SipTrunkValues & { id: number; name: string })[];
+        rules: CarrierRule[];
         transports: string[];
         ports: { carrier: number; pbx: number };
     } | null;
@@ -376,6 +379,8 @@ const select = 'form-select w-auto';
                         <div><Button :disabled="processing">Add SIP trunk</Button></div>
                     </Form>
                 </details>
+
+                <CarrierRules :account-id="account.id" :rules="carrier.rules" :tech-prefix="carrier.tech_prefix" :strip-digits="carrier.strip_digits" />
             </section>
 
             <VendorPayables

@@ -199,6 +199,9 @@ class AccountController extends Controller
                 'transport' => $g->transport->value,
                 'has_password' => $g->getRawOriginal('password') !== null,
             ])->values(),
+            // In the order they're checked: the longest cut first.
+            'rules' => $trunk ? $trunk->carrierRules()->orderByRaw('length(cut_digits) desc, id')
+                ->get(['id', 'enabled', 'name', 'cut_digits', 'add_digits', 'min_length', 'max_length']) : [],
             'transports' => Transport::values(),
             'ports' => self::sipPorts(),
         ];

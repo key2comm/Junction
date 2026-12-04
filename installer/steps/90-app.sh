@@ -43,6 +43,8 @@ if [ ! -f "$stage/.env" ]; then
 	install -o "$build_user" -g "$build_user" -m 0600 "$stage/.env.example" "$stage/.env"
 	sed -i -E "s|^APP_KEY=.*|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" "$stage/.env" # a key only for building
 fi
+# The frontend build bakes in the name (browser tab titles); a copy made by an older version says Laravel.
+sed -i -E 's|^APP_NAME=.*|APP_NAME=Junction|' "$stage/.env"
 
 info "Installing PHP dependencies"
 as_build composer install --no-dev --optimize-autoloader --no-interaction --no-progress
