@@ -412,7 +412,7 @@ class SelfTest extends Command
         // The CDR names the device that took the call: the failover.
         $this->check((int) $cdr->endpoint_id === $this->f['endpoints']['device']->id, 'not answered by the failover device');
 
-        return "{$this->f['endpoints']['unreachable']->name} unreachable → {$this->f['endpoints']['device']->name} answered, {$cdr->billsec}s";
+        return "{$this->f['endpoints']['unreachable']->name} → failed over to {$this->f['endpoints']['device']->name}, answered, {$cdr->billsec}s";
     }
 
     private function deviceByNumber(EventSocket $esl, string $ip): string
