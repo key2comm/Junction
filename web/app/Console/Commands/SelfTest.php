@@ -99,6 +99,7 @@ class SelfTest extends Command
 
             $scenarios = [
                 'Answered call is rated' => fn () => $this->answered($esl, $ip),
+                'Carrier rule changes the number sent' => fn () => $this->carrierRule($esl, $ip),
                 'Fails over on 503 to the next carrier' => fn () => $this->failover($esl, $ip),
                 'Fails over when a carrier refuses (403)' => fn () => $this->refusedFailover($esl, $ip),
                 'Busy is final (no failover)' => fn () => $this->busy($esl, $ip),
@@ -173,6 +174,26 @@ class SelfTest extends Command
         $this->check(bccomp((string) $cdr->margin(), '0', 6) > 0, 'no margin recorded');
 
         return "{$cdr->billsec}s, sell {$cdr->sell_cost}, buy {$cdr->buy_cost}";
+    }
+
+    /** A carrier rule rewrites the number on the wire: without it the fake carrier wouldn't answer 990…. */
+    private function carrierRule(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $trunk = $this->f['trunks']['ok'];
+        $rule = $trunk->carrierRules()->create(['name' => 'Selftest', 'cut_digits' => '990', 'add_digits' => '8200990']);
+        $trunk->forceFill(['tech_prefix' => ''])->saveQuietly();
+        try {
+            $sent = app(Router::class)->route($this->f['customer']->fresh(), self::DEST)['attempts'][0]['dial_number'] ?? null;
+            $this->check($sent === '82009901234567', "routing engine would send {$sent}, expected 82009901234567");
+            $cdr = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 1, expectAnswer: true);
+            $this->check((int) $cdr->trunk_id === $trunk->id, 'carried by the wrong trunk');
+        } finally {
+            $rule->delete();
+            $trunk->forceFill(['tech_prefix' => '8200'])->saveQuietly();
+        }
+
+        return self::DEST." sent as {$sent}, answered";
     }
 
     private function failover(EventSocket $esl, string $ip): string
