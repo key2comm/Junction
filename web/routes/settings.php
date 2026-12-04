@@ -13,6 +13,7 @@ use App\Http\Controllers\Settings\CertificateController;
 use App\Http\Controllers\Settings\ClientDefaultsController;
 use App\Http\Controllers\Settings\EmailController;
 use App\Http\Controllers\Settings\FirewallController;
+use App\Http\Controllers\Settings\LogController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\ReportController;
 use App\Http\Controllers\Settings\SecurityController;
@@ -56,6 +57,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('settings/api-keys/{provider}/test', [AiKeyController::class, 'test'])->middleware('throttle:6,1')->name('ai-keys.test');
         Route::delete('settings/api-keys/{provider}', [AiKeyController::class, 'destroy'])->middleware(RequirePassword::class)->name('ai-keys.destroy');
     });
+    // Logs: search the SIP capture and FreeSWITCH's log (on the queue: php-fpm doesn't read them).
+    Route::get('settings/logs', [LogController::class, 'index'])->middleware('admin')->name('logs.index');
+    Route::post('settings/logs/search', [LogController::class, 'search'])->middleware(['admin', 'throttle:30,1'])->name('logs.search');
     // Outgoing email (SMTP) for invoices and alerts. Changing it requires a recent password confirmation.
     Route::get('settings/email', [EmailController::class, 'edit'])->middleware('admin')->name('email.edit');
     Route::put('settings/email', [EmailController::class, 'update'])->middleware(RequirePassword::class)->middleware('admin')->name('email.update');

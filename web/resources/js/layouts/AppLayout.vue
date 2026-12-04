@@ -77,6 +77,7 @@ import { edit as email } from '@/routes/email';
 import { index as endpoints } from '@/routes/endpoints';
 import { index as deviceStatus } from '@/routes/device-status';
 import { index as aiKeys } from '@/routes/ai-keys';
+import { index as logs } from '@/routes/logs';
 import { index as dids } from '@/routes/dids';
 import { index as firewall } from '@/routes/firewall';
 import { index as invoices } from '@/routes/invoices';
@@ -168,6 +169,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
             { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
             { title: 'Backups', href: backupSettings(), icon: DatabaseBackup, area: 'settings' },
             { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
+            { title: 'Logs', href: logs(), icon: ScrollText, area: 'settings' },
             { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },
             { title: 'API tokens', href: apiTokens(), icon: KeyRound, area: 'settings' },
             { title: 'Admin users', href: adminUsers(), icon: Users, area: 'users' },

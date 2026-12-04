@@ -62,6 +62,8 @@ return [
         'greeting_dir' => env('SOFTSWITCH_FS_GREETING_DIR', '/usr/local/freeswitch/var/lib/freeswitch/greetings'),
         // Call records mod_xml_cdr could not post after its retries (System health checks it).
         'cdr_error_dir' => env('SOFTSWITCH_FS_CDR_ERROR_DIR', '/usr/local/freeswitch/var/log/freeswitch/xml_cdr'),
+        // Settings → Logs reads it (the app user is in the freeswitch group).
+        'log_file' => env('SOFTSWITCH_FS_LOG_FILE', '/usr/local/freeswitch/var/log/freeswitch/freeswitch.log'),
     ],
 
     // Extra carrier IPs from the installer config, always allowed through the firewall.
