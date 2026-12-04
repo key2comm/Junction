@@ -92,6 +92,9 @@ Schedule::call(fn () => app(TrunkQuality::class)->refresh())->name('softswitch:t
 Schedule::call(fn () => app(\App\Services\SystemHealth::class)->sample())->name('softswitch:health-sample')->everyFifteenSeconds()->withoutOverlapping();
 Schedule::call(fn () => app(\App\Services\SystemHealth::class)->check())->name('softswitch:health-check')->everyMinute()->withoutOverlapping();
 
+// Routing → Device status: which SIP trunk logins are registered (php-fpm can't ask FreeSWITCH).
+Schedule::call(fn () => app(\App\Services\Freeswitch\Registrations::class)->refresh())->name('softswitch:registrations')->everyFifteenSeconds()->withoutOverlapping();
+
 // Dashboard → System: CPU (averaged over the minute), memory, disk, load.
 Schedule::call(fn () => app(\App\Services\SystemStats::class)->sample())->name('softswitch:system-stats')->everyMinute();
 

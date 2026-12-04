@@ -25,14 +25,14 @@ type Device = {
     registrations: Registration[];
 };
 
-const props = defineProps<{ devices: Device[]; available: boolean; checkedAt: string }>();
+const props = defineProps<{ devices: Device[]; available: boolean; problem: 'stale' | 'freeswitch' | null; checkedAt: string | null }>();
 
 defineOptions({
     layout: { breadcrumbs: [{ title: 'PBX/Devices', href: endpointsIndex() }, { title: 'Device status', href: index() }] },
 });
 
 // Registrations change on their own: check again every 15 seconds.
-usePoll(15000, { only: ['devices', 'available', 'checkedAt'] });
+usePoll(15000, { only: ['devices', 'available', 'problem', 'checkedAt'] });
 
 const q = ref('');
 const show = ref<'' | 'connected' | 'not'>('');
@@ -58,7 +58,10 @@ const address = (r: Registration) => (r.ip ? (r.ip.includes(':') ? `[${r.ip}]` :
             description="Devices that reach the switch over a SIP trunk (username & password). Connected means the PBX is registered right now, so calls can be sent to it. Checked every 15 seconds."
         />
 
-        <div v-if="!available" class="alert alert-warning mb-0">Can't ask FreeSWITCH for registrations right now (is it running?), so no status is shown.</div>
+        <div v-if="problem === 'freeswitch'" class="alert alert-warning mb-0">FreeSWITCH didn't answer when asked for registrations (is it running?), so no status is shown.</div>
+        <div v-else-if="problem === 'stale'" class="alert alert-warning mb-0">
+            No recent reading of the registrations: they're read every 15 seconds by the scheduler (<span class="font-monospace">softswitch-scheduler</span> service). Is it running?
+        </div>
 
         <div class="d-flex flex-wrap align-items-center gap-2">
             <select v-model="show" :class="selectClass" class="w-auto" aria-label="Show">
@@ -67,7 +70,7 @@ const address = (r: Registration) => (r.ip ? (r.ip.includes(':') ? `[${r.ip}]` :
                 <option value="not">Not connected</option>
             </select>
             <Input v-model="q" type="search" placeholder="Search name, username or customer" aria-label="Search devices" class="ss-maxw-xs" />
-            <span v-if="available && devices.length" class="small text-secondary ms-sm-auto">
+            <span v-if="available && checkedAt && devices.length" class="small text-secondary ms-sm-auto">
                 {{ connected }} of {{ devices.length }} connected · checked {{ dateTime(checkedAt) }}
             </span>
         </div>

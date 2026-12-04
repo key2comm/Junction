@@ -9,6 +9,7 @@ use App\Services\Freeswitch\EventSocket;
 use App\Services\Freeswitch\Registrations;
 use App\Support\AdminRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
 use RuntimeException;
 use Tests\TestCase;
@@ -49,6 +50,8 @@ class DeviceStatusTest extends TestCase
             ? $esl->method('api')->willThrowException(new RuntimeException('Connection refused'))
             : $esl->method('api')->with('sofia xmlstatus profile internal reg')->willReturn($output);
         $this->app->instance(EventSocket::class, $esl);
+        // The scheduler's reading; the page itself never asks FreeSWITCH.
+        app(Registrations::class)->refresh();
     }
 
     private function device(Account $customer, string $name, ?string $username, array $over = []): Endpoint
@@ -76,7 +79,7 @@ class DeviceStatusTest extends TestCase
         $this->freeswitch(self::XML);
 
         $this->actingAs(User::factory()->create())->get(route('device-status.index'))->assertOk()
-            ->assertInertia(fn (Assert $p) => $p->component('endpoints/Status')->where('available', true)
+            ->assertInertia(fn (Assert $p) => $p->component('endpoints/Status')->where('available', true)->where('problem', null)
                 ->has('devices', 2)
                 // Not connected first.
                 ->where('devices.0.id', $branch->id)->where('devices.0.connected', false)->where('devices.0.enabled', false)
@@ -91,6 +94,30 @@ class DeviceStatusTest extends TestCase
         $this->freeswitch(null);
 
         $this->actingAs(User::factory()->create(['role' => AdminRole::Billing->value]))->get(route('device-status.index'))->assertOk()
-            ->assertInertia(fn (Assert $p) => $p->where('available', false)->where('devices.0.connected', null));
+            ->assertInertia(fn (Assert $p) => $p->where('available', false)->where('problem', 'freeswitch')->where('devices.0.connected', null));
+    }
+
+    public function test_the_scheduler_reads_the_registrations(): void
+    {
+        $this->freeswitch(self::XML);
+        Cache::forget(Registrations::CACHE);
+
+        $this->artisan('schedule:test', ['--name' => 'softswitch:registrations'])->assertSuccessful();
+
+        $this->assertSame(['acme.office'], array_keys(Registrations::latest()['users']));
+    }
+
+    public function test_status_is_unknown_when_the_scheduler_stopped_reading(): void
+    {
+        $customer = Account::factory()->create(['is_customer' => true]);
+        $this->device($customer, 'Office PBX', 'acme.office');
+        $this->freeswitch(self::XML);
+
+        // Fresh: shown. Then no reading for over a minute: unknown, not "not connected".
+        $this->actingAs(User::factory()->create())->get(route('device-status.index'))
+            ->assertInertia(fn (Assert $p) => $p->where('devices.0.connected', true));
+        $this->travel(Registrations::STALE_SECONDS + 5)->seconds();
+        $this->actingAs(User::factory()->create())->get(route('device-status.index'))
+            ->assertInertia(fn (Assert $p) => $p->where('available', false)->where('problem', 'stale')->where('devices.0.connected', null));
     }
 }
