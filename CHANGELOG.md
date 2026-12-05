@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.2.2 (2026-12-05)
 
 ### Changed
 - **Answered calls are green** on Call records, the call's page and the customer portal's call list (they were blue).
