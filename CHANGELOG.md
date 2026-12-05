@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Alerts for refused calls**: a customer's calls refused with **403 destination_not_allowed** (outside their dialing rules) or **503 no_sell_rate** (no rate in their tariff) now open an alert, emailed once per customer with the numbers they tried. It resolves by itself when the refusals stop, and emails again if they start again. On by default (any refused call within 15 minutes); the number of calls and minutes can be changed, or the alerts turned off, under Alerts → Rules.
+
+### Changed
+- **Busy calls are no longer counted as failed.** A call that wasn't answered because the called party was busy (SIP 486 or 600, USER_BUSY) shows as **Busy** in orange on Call records and on the call's page (and on its carrier attempt). The Outcome filter has a *Busy* choice, and *Failed* no longer includes busy calls. The dashboard's *Failed* figure and the summary reports leave busy calls out and show them separately. ASR still counts a busy call as an unanswered attempt, as is standard.
+
+### Fixed
+- **"Rejected before routing" no longer counts answered internal PBX calls** (they never need a carrier).
+
 ## v2.1.0 (2026-12-05)
 
 ### Added

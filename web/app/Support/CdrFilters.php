@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Cdr;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -31,7 +32,7 @@ final class CdrFilters
             'trunk' => ['nullable', 'integer'],
             'number' => ['nullable', 'string', 'max:32', 'regex:/^[0-9+\s\-]*$/'],
             'caller' => ['nullable', 'string', 'max:32', 'regex:/^[0-9+\s\-]*$/'],
-            'status' => ['nullable', 'in:answered,failed,rejected'],
+            'status' => ['nullable', 'in:answered,busy,failed,rejected'],
             'direction' => ['nullable', 'in:incoming,outgoing,internal'],
             'sip' => ['nullable', 'integer', 'between:100,699'],
             'reason' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z_]+$/'],
@@ -75,9 +76,11 @@ final class CdrFilters
             ->when($v['number'] ?? null, fn ($q, $n) => $q->where(fn ($q) => $q->where('destination', 'like', "{$n}%")->orWhere('callee', 'like', "%{$n}%")))
             ->when($v['caller'] ?? null, fn ($q, $n) => $q->where('caller', 'like', "%{$n}%"))
             ->when(($v['status'] ?? null) === 'answered', fn ($q) => $q->whereNotNull('answered_at'))
-            ->when(($v['status'] ?? null) === 'failed', fn ($q) => $q->whereNull('answered_at')->where('attempts', '>', 0))
+            // Busy (486/600) is its own outcome, never a failure.
+            ->when(($v['status'] ?? null) === 'busy', fn ($q) => $q->whereRaw(Cdr::BUSY_SQL))
+            ->when(($v['status'] ?? null) === 'failed', fn ($q) => $q->whereNull('answered_at')->where('attempts', '>', 0)->whereRaw('NOT '.Cdr::BUSY_SQL))
             // Rejected = refused before any vendor was tried (no funds, blocked, unknown...).
-            ->when(($v['status'] ?? null) === 'rejected', fn ($q) => $q->whereNull('answered_at')->where('attempts', 0))
+            ->when(($v['status'] ?? null) === 'rejected', fn ($q) => $q->whereNull('answered_at')->where('attempts', 0)->whereRaw('NOT '.Cdr::BUSY_SQL))
             ->when(($v['direction'] ?? null) === 'incoming', fn ($q) => $q->whereNotNull('did'))
             ->when(($v['direction'] ?? null) === 'outgoing', fn ($q) => $q->whereNull('did')->where('direction', '!=', 'pbx_local'))
             ->when(($v['direction'] ?? null) === 'internal', fn ($q) => $q->where('direction', 'pbx_local'))
