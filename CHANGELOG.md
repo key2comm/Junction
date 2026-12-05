@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.2.1 (2026-12-05)
 
 ### Changed
 - **Missed calls are no longer counted as rejected or failed.** A call the caller hung up before it was answered (SIP 487, ORIGINATOR_CANCEL) shows as **Missed** in purple on Call records and on the call's page (and on its carrier attempt). The Outcome filter has a *Missed* choice, and *Failed* and *Rejected* no longer include missed calls. The dashboard and summary reports show missed calls separately.
