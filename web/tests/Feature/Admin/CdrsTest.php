@@ -67,19 +67,21 @@ class CdrsTest extends TestCase
         $this->cdr(['attempts' => 2, 'sip_code' => 503, 'hangup_cause' => 'NORMAL_TEMPORARY_FAILURE']); // failed
         $this->cdr(['attempts' => 0, 'sip_code' => 402, 'hangup_cause' => 'insufficient_funds']);      // rejected
         $this->cdr(['attempts' => 1, 'sip_code' => 486, 'hangup_cause' => 'USER_BUSY']);                // busy: not a failure
+        $this->cdr(['attempts' => 1, 'sip_code' => 487, 'hangup_cause' => 'ORIGINATOR_CANCEL']);        // missed: not a failure
         $this->answered(['started_at' => now()->subDays(3)]);                                           // outside default 24h
 
         $this->actingAs($this->admin)->get(route('cdrs.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $p) => $p
                 ->component('cdrs/Index')
-                ->has('cdrs.data', 5)
-                ->where('summary.calls', 5)
+                ->has('cdrs.data', 6)
+                ->where('summary.calls', 6)
                 ->where('summary.answered', 2)
                 ->where('summary.rejected', 1)
                 ->where('summary.busy', 1)
-                ->where('summary.failed', 2)        // the 503 and the rejected call; busy isn't a failure
-                ->where('summary.asr', 50)          // 2 answered of 4 routed (busy still counts as an unanswered attempt)
+                ->where('summary.missed', 1)
+                ->where('summary.failed', 2)        // the 503 and the rejected call; busy and missed aren't failures
+                ->where('summary.asr', 40)          // 2 answered of 5 routed (busy and missed still count as unanswered attempts)
                 ->where('summary.acd', 90)          // (120 + 60) / 2
                 ->where('summary.minutes', 3)
                 ->where('summary.sell', '0.150000')
@@ -92,18 +94,21 @@ class CdrsTest extends TestCase
         $this->answered(['destination' => '447700900123', 'caller' => '15145550100']);
         $this->cdr(['attempts' => 1, 'sip_code' => 486, 'hangup_cause' => 'USER_BUSY']);
         $this->cdr(['attempts' => 0, 'sip_code' => 403, 'hangup_cause' => 'blocked_destination']);
+        $this->cdr(['attempts' => 1, 'sip_code' => 487, 'hangup_cause' => 'ORIGINATOR_CANCEL']);
+        $this->cdr(['attempts' => 0, 'sip_code' => null, 'hangup_cause' => null]); // nothing recorded: still rejected
         $other = Account::factory()->create(['code' => 'OTHER']);
         $this->answered(['customer_account_id' => $other->id]);
 
         $count = fn (array $q) => $this->actingAs($this->admin)->get(route('cdrs.index', $q))->viewData('page')['props']['summary']['calls'];
 
-        $this->assertSame(4, $count([]));
-        $this->assertSame(3, $count(['customer' => $this->customer->id]));
+        $this->assertSame(6, $count([]));
+        $this->assertSame(5, $count(['customer' => $this->customer->id]));
         $this->assertSame(2, $count(['vendor' => $this->vendor->id]));
         $this->assertSame(2, $count(['status' => 'answered']));
         $this->assertSame(0, $count(['status' => 'failed'])); // the 486 USER_BUSY call is busy, not failed
         $this->assertSame(1, $count(['status' => 'busy']));
-        $this->assertSame(1, $count(['status' => 'rejected']));
+        $this->assertSame(1, $count(['status' => 'missed']));
+        $this->assertSame(2, $count(['status' => 'rejected'])); // including the call with no SIP code or cause
         $this->assertSame(1, $count(['number' => '+44 7700']));
         $this->assertSame(1, $count(['caller' => '5145550100']));
         $this->assertSame(1, $count(['sip' => 486]));

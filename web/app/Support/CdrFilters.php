@@ -32,7 +32,7 @@ final class CdrFilters
             'trunk' => ['nullable', 'integer'],
             'number' => ['nullable', 'string', 'max:32', 'regex:/^[0-9+\s\-]*$/'],
             'caller' => ['nullable', 'string', 'max:32', 'regex:/^[0-9+\s\-]*$/'],
-            'status' => ['nullable', 'in:answered,busy,failed,rejected'],
+            'status' => ['nullable', 'in:answered,busy,missed,failed,rejected'],
             'direction' => ['nullable', 'in:incoming,outgoing,internal'],
             'sip' => ['nullable', 'integer', 'between:100,699'],
             'reason' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z_]+$/'],
@@ -78,9 +78,11 @@ final class CdrFilters
             ->when(($v['status'] ?? null) === 'answered', fn ($q) => $q->whereNotNull('answered_at'))
             // Busy (486/600) is its own outcome, never a failure.
             ->when(($v['status'] ?? null) === 'busy', fn ($q) => $q->whereRaw(Cdr::BUSY_SQL))
-            ->when(($v['status'] ?? null) === 'failed', fn ($q) => $q->whereNull('answered_at')->where('attempts', '>', 0)->whereRaw('NOT '.Cdr::BUSY_SQL))
+            // Missed (the caller hung up first) is its own outcome too.
+            ->when(($v['status'] ?? null) === 'missed', fn ($q) => $q->whereRaw(Cdr::MISSED_SQL))
+            ->when(($v['status'] ?? null) === 'failed', fn ($q) => $q->whereNull('answered_at')->where('attempts', '>', 0)->whereRaw(Cdr::NOT_BUSY_OR_MISSED_SQL))
             // Rejected = refused before any vendor was tried (no funds, blocked, unknown...).
-            ->when(($v['status'] ?? null) === 'rejected', fn ($q) => $q->whereNull('answered_at')->where('attempts', 0)->whereRaw('NOT '.Cdr::BUSY_SQL))
+            ->when(($v['status'] ?? null) === 'rejected', fn ($q) => $q->whereNull('answered_at')->where('attempts', 0)->whereRaw(Cdr::NOT_BUSY_OR_MISSED_SQL))
             ->when(($v['direction'] ?? null) === 'incoming', fn ($q) => $q->whereNotNull('did'))
             ->when(($v['direction'] ?? null) === 'outgoing', fn ($q) => $q->whereNull('did')->where('direction', '!=', 'pbx_local'))
             ->when(($v['direction'] ?? null) === 'internal', fn ($q) => $q->where('direction', 'pbx_local'))

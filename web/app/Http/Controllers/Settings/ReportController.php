@@ -29,7 +29,7 @@ class ReportController extends Controller
 {
     public const DIRECTIONS = ['incoming' => 'Incoming (DIDs)', 'outgoing' => 'Outgoing', 'internal' => 'PBX internal'];
 
-    public const STATUSES = ['answered' => 'Answered', 'busy' => 'Busy', 'failed' => 'Failed', 'rejected' => 'Rejected'];
+    public const STATUSES = ['answered' => 'Answered', 'busy' => 'Busy', 'missed' => 'Missed', 'failed' => 'Failed', 'rejected' => 'Rejected'];
 
     public function index(): Response
     {
