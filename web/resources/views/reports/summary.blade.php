@@ -32,6 +32,7 @@
             <tr><td style="{{ $td }}">Total minutes used for calling</td><td style="{{ $tdr }}"><strong>{{ $n($t['minutes']) }}</strong>
                 <span style="color:#667382;">({{ $n($t['made_minutes']) }} out, {{ $n($t['received_minutes']) }} in)</span></td></tr>
             <tr><td style="{{ $td }}">Answered (ASR)</td><td style="{{ $tdr }}">{{ $n($t['answered']) }} ({{ $t['asr'] ?? '—' }}%)</td></tr>
+            <tr><td style="{{ $td }}">Busy (not counted as failed)</td><td style="{{ $tdr }}">{{ $n($t['busy']) }}</td></tr>
             <tr><td style="{{ $td }}">Average call length (ACD)</td><td style="{{ $tdr }}">{{ $t['acd_seconds'] !== null ? gmdate($t['acd_seconds'] >= 3600 ? 'G:i:s' : 'i:s', $t['acd_seconds']) : '—' }}</td></tr>
             <tr><td style="{{ $td }}">Customers with calls</td><td style="{{ $tdr }}">{{ $n($t['active_customers']) }}</td></tr>
         </table>
@@ -90,7 +91,7 @@
         <h2 style="{{ $h2 }}">{{ $sections['failures'] }}</h2>
         @if ($data['failures']['not_answered'])
             <table role="presentation" style="width:100%;border-collapse:collapse;">
-                <tr><th style="{{ $th }}">Why calls weren't answered</th><th style="{{ $th }}">SIP</th><th style="{{ $th }}text-align:right;">Calls</th></tr>
+                <tr><th style="{{ $th }}">Why calls weren't answered (busy aside)</th><th style="{{ $th }}">SIP</th><th style="{{ $th }}text-align:right;">Calls</th></tr>
                 @foreach ($data['failures']['not_answered'] as $r)
                     <tr><td style="{{ $td }}">{{ $r['cause'] }}@if ($r['meaning'])<br><span style="color:#667382;font-size:12px;">{{ $r['meaning'] }}</span>@endif</td>
                         <td style="{{ $td }}">{{ $r['sip_code'] ?? '—' }}</td><td style="{{ $tdr }}">{{ $n($r['calls']) }}</td></tr>

@@ -19,6 +19,9 @@ class Cdr extends Model
     /** carrier traffic, or a PBX call: to an outside number, from a DID, or between extensions. */
     public const DIRECTIONS = ['carrier', 'pbx_out', 'pbx_in', 'pbx_local'];
 
+    /** Not answered because the called party was busy (486, 600 busy everywhere): not a failure. */
+    public const BUSY_SQL = "(answered_at IS NULL AND (sip_code IN (486, 600) OR hangup_cause = 'USER_BUSY'))";
+
     /** Incoming (a DID call, also when forwarded out again), outgoing or internal. */
     public function flow(): string
     {

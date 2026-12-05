@@ -38,7 +38,7 @@ type Row = {
 
 const props = defineProps<{
     cdrs: { data: Row[]; prev_page_url: string | null; next_page_url: string | null; from: number | null; to: number | null };
-    summary: { calls: number; answered: number; rejected: number; asr: number | null; acd: number | null; minutes: number; sell: string; buy: string; margin: string };
+    summary: { calls: number; answered: number; rejected: number; busy: number; failed: number; asr: number | null; acd: number | null; minutes: number; sell: string; buy: string; margin: string };
     filters: Record<string, string | number>;
     currency: string;
     options: {
@@ -84,8 +84,10 @@ function preset(hours: number) {
     apply();
 }
 
-const outcome = (r: Row) => (r.answered ? 'answered' : r.attempts === 0 ? 'rejected' : 'failed');
-const variant = (r: Row) => (r.answered ? 'default' : r.attempts === 0 ? 'destructive' : 'secondary');
+// Busy (486, 600 or USER_BUSY) is its own outcome, not a failure (App\Models\Cdr::BUSY_SQL).
+const busy = (r: Row) => !r.answered && (r.sip_code === 486 || r.sip_code === 600 || r.hangup_cause === 'USER_BUSY');
+const outcome = (r: Row) => (r.answered ? 'answered' : busy(r) ? 'busy' : r.attempts === 0 ? 'rejected' : 'failed');
+const variant = (r: Row) => (r.answered ? 'default' : busy(r) ? 'orange' : r.attempts === 0 ? 'destructive' : 'secondary');
 const flows: Record<Flow, { label: string; variant: 'default' | 'secondary' | 'outline' }> = {
     incoming: { label: 'Incoming', variant: 'default' },
     incoming_forwarded: { label: 'Incoming (forwarded)', variant: 'default' },
@@ -150,7 +152,8 @@ const duration = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` :
                 <select id="status" v-model="f.status" :class="selectClass">
                     <option value="">Any</option>
                     <option value="answered">Answered</option>
-                    <option value="failed">Failed (carriers tried)</option>
+                    <option value="busy">Busy</option>
+                    <option value="failed">Failed (carriers tried, not busy)</option>
                     <option value="rejected">Rejected (not routed)</option>
                 </select>
             </div>
@@ -178,7 +181,7 @@ const duration = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` :
             <div class="card card-body p-2">
                 <p class="small text-secondary">Calls</p>
                 <p class="fs-2 fw-semibold tabular-nums">{{ summary.calls.toLocaleString() }}</p>
-                <p class="small text-secondary">{{ summary.rejected.toLocaleString() }} rejected</p>
+                <p class="small text-secondary">{{ summary.rejected.toLocaleString() }} rejected · {{ summary.busy.toLocaleString() }} busy</p>
             </div>
             <div class="card card-body p-2">
                 <p class="small text-secondary">ASR</p>

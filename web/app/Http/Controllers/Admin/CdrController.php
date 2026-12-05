@@ -156,6 +156,8 @@ class CdrController extends Controller
             'count(*) AS calls,
              count(answered_at) AS answered,
              count(*) FILTER (WHERE attempts > 0) AS routed,
+             count(*) FILTER (WHERE '.Cdr::BUSY_SQL.') AS busy,
+             count(*) FILTER (WHERE answered_at IS NULL AND attempts = 0 AND NOT '.Cdr::BUSY_SQL.') AS rejected,
              coalesce(sum(billsec), 0) AS billsec,
              coalesce(sum(sell_cost), 0) AS sell,
              coalesce(sum(buy_cost), 0) AS buy'
@@ -166,7 +168,11 @@ class CdrController extends Controller
         return [
             'calls' => (int) $row->calls,
             'answered' => $answered,
-            'rejected' => (int) $row->calls - (int) $row->routed,
+            // Refused before any carrier was tried (answered PBX calls need no carrier, so they aren't counted).
+            'rejected' => (int) $row->rejected,
+            // The called party was busy: an outcome, not a failure.
+            'busy' => (int) $row->busy,
+            'failed' => (int) $row->calls - $answered - (int) $row->busy,
             // ASR over calls that reached a carrier; refusals before routing don't count against carriers.
             'asr' => (int) $row->routed > 0 ? round($answered / (int) $row->routed * 100, 1) : null,
             'acd' => $answered > 0 ? (int) round((int) $row->billsec / $answered) : null,
