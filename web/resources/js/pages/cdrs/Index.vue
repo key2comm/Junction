@@ -89,7 +89,7 @@ const busy = (r: Row) => !r.answered && (r.sip_code === 486 || r.sip_code === 60
 // Missed (487 or ORIGINATOR_CANCEL): the caller hung up before it was answered (Cdr::MISSED_SQL).
 const missed = (r: Row) => !r.answered && !busy(r) && (r.sip_code === 487 || r.hangup_cause === 'ORIGINATOR_CANCEL');
 const outcome = (r: Row) => (r.answered ? 'answered' : busy(r) ? 'busy' : missed(r) ? 'missed' : r.attempts === 0 ? 'rejected' : 'failed');
-const variant = (r: Row) => (r.answered ? 'default' : busy(r) ? 'orange' : missed(r) ? 'purple' : r.attempts === 0 ? 'destructive' : 'secondary');
+const variant = (r: Row) => (r.answered ? 'success' : busy(r) ? 'orange' : missed(r) ? 'purple' : r.attempts === 0 ? 'destructive' : 'secondary');
 const flows: Record<Flow, { label: string; variant: 'default' | 'secondary' | 'outline' }> = {
     incoming: { label: 'Incoming', variant: 'default' },
     incoming_forwarded: { label: 'Incoming (forwarded)', variant: 'default' },

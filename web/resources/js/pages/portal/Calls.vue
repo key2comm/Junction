@@ -106,7 +106,7 @@ const duration = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` :
                         <td class="font-monospace small">{{ r.caller ?? '?' }} → {{ r.destination ?? r.callee }}</td>
                         <td>{{ r.sell_destination ?? '' }}</td>
                         <td class="text-nowrap">
-                            <Badge :variant="r.answered ? 'default' : r.rejected ? 'destructive' : 'secondary'">{{ r.answered ? 'answered' : r.rejected ? 'refused' : 'not completed' }}</Badge>
+                            <Badge :variant="r.answered ? 'success' : r.rejected ? 'destructive' : 'secondary'">{{ r.answered ? 'answered' : r.rejected ? 'refused' : 'not completed' }}</Badge>
                             <span v-if="!r.answered" class="ms-1 small text-secondary">{{ r.sip_code }} {{ r.reason }}</span>
                         </td>
                         <td class="text-end tabular-nums">{{ r.answered ? duration(r.billsec) : '—' }}</td>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Answered calls are green** on Call records, the call's page and the customer portal's call list (they were blue).
+- **Settings → Logs uses the full width** of the page, and both SIP messages and the FreeSWITCH log now show the **newest at the top** (the FreeSWITCH log was oldest first), with a *Newest at the top* box to flip the order.
+
 ## v2.2.1 (2026-12-05)
 
 ### Changed

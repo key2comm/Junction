@@ -116,7 +116,7 @@ const outcome = c.answered_at ? 'Answered' : isBusy ? 'Busy' : isMissed ? 'Misse
                 </div>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <Badge :variant="cdr.answered_at ? 'default' : isBusy ? 'orange' : isMissed ? 'purple' : cdr.attempts === 0 ? 'destructive' : 'secondary'">{{ outcome }}</Badge>
+                <Badge :variant="cdr.answered_at ? 'success' : isBusy ? 'orange' : isMissed ? 'purple' : cdr.attempts === 0 ? 'destructive' : 'secondary'">{{ outcome }}</Badge>
                 <Badge>{{ { incoming: 'Incoming', incoming_forwarded: 'Incoming (forwarded)', outgoing: 'Outgoing', internal: 'Internal' }[cdr.flow] }}</Badge>
                 <Badge v-if="cdr.did" variant="outline">DID {{ cdr.did }}</Badge>
                 <Badge v-if="cdr.direction !== 'carrier'" variant="outline">{{ { pbx_out: 'via PBX/device', pbx_in: 'to PBX/device', pbx_local: 'PBX' }[cdr.direction] ?? cdr.direction }}</Badge>
@@ -198,7 +198,7 @@ const outcome = c.answered_at ? 'Answered' : isBusy ? 'Busy' : isMissed ? 'Misse
                             <td class="font-monospace small">{{ a.gateway ?? '—' }}</td>
                             <td class="text-end tabular-nums">{{ a.buy_rate ? money(a.buy_rate, cdr.currency) : '—' }}</td>
                             <td>
-                                <Badge :variant="a.answered ? 'default' : a.sip_code === 486 || a.sip_code === 600 ? 'orange' : a.sip_code === 487 ? 'purple' : 'secondary'">{{
+                                <Badge :variant="a.answered ? 'success' : a.sip_code === 486 || a.sip_code === 600 ? 'orange' : a.sip_code === 487 ? 'purple' : 'secondary'">{{
                                     a.answered ? 'answered' : a.sip_code === 486 || a.sip_code === 600 ? `${a.sip_code} busy` : a.sip_code === 487 ? '487 missed' : a.sip_code ?? 'failed' }}</Badge>
                                 <span v-if="!a.answered" class="ms-1 small text-secondary">{{ a.hangup_cause }}</span>
                                 <span v-if="a.media && a.answered" class="d-block small text-secondary" title="Audio packets the switch received from / sent to the carrier">
