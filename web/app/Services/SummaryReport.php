@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Alert;
+use App\Models\Cdr;
 use App\Support\Billing;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -58,13 +59,15 @@ final class SummaryReport
 
     private function totals(CarbonImmutable $from, CarbonImmutable $to): array
     {
-        $r = DB::selectOne(<<<'SQL'
+        [$busy, $missed] = [Cdr::BUSY_SQL, Cdr::MISSED_SQL];
+        $r = DB::selectOne(<<<SQL
             SELECT count(*) AS calls,
                    count(*) FILTER (WHERE direction = 'pbx_in') AS received,
                    count(*) FILTER (WHERE direction IN ('carrier', 'pbx_out')) AS made,
                    count(*) FILTER (WHERE direction = 'pbx_local') AS internal,
                    count(*) FILTER (WHERE answered_at IS NOT NULL) AS answered,
-                   count(*) FILTER (WHERE answered_at IS NULL AND (sip_code IN (486, 600) OR hangup_cause = 'USER_BUSY')) AS busy,
+                   count(*) FILTER (WHERE {$busy}) AS busy,
+                   count(*) FILTER (WHERE {$missed}) AS missed,
                    coalesce(sum(billsec), 0) AS seconds,
                    coalesce(sum(billsec) FILTER (WHERE direction = 'pbx_in'), 0) AS received_seconds,
                    coalesce(sum(billsec) FILTER (WHERE direction IN ('carrier', 'pbx_out')), 0) AS made_seconds,
@@ -74,7 +77,7 @@ final class SummaryReport
 
         return [
             'calls' => (int) $r->calls, 'received' => (int) $r->received, 'made' => (int) $r->made, 'internal' => (int) $r->internal,
-            'answered' => (int) $r->answered, 'busy' => (int) $r->busy, 'asr' => $r->calls > 0 ? round($r->answered * 100 / $r->calls, 1) : null,
+            'answered' => (int) $r->answered, 'busy' => (int) $r->busy, 'missed' => (int) $r->missed, 'asr' => $r->calls > 0 ? round($r->answered * 100 / $r->calls, 1) : null,
             'minutes' => round($r->seconds / 60, 1), 'received_minutes' => round($r->received_seconds / 60, 1), 'made_minutes' => round($r->made_seconds / 60, 1),
             'acd_seconds' => $r->answered > 0 ? (int) round($r->seconds / $r->answered) : null, 'active_customers' => (int) $r->customers,
         ];
@@ -142,10 +145,11 @@ final class SummaryReport
 
     private function failures(CarbonImmutable $from, CarbonImmutable $to): array
     {
-        $causes = DB::select(<<<'SQL'
+        $notBusyOrMissed = Cdr::NOT_BUSY_OR_MISSED_SQL; // busy and missed aren't failures
+        $causes = DB::select(<<<SQL
             SELECT coalesce(hangup_cause, 'unknown') AS cause, sip_code, count(*) AS calls
             FROM cdrs WHERE started_at >= ? AND started_at < ? AND answered_at IS NULL
-              AND NOT (coalesce(sip_code, 0) IN (486, 600) OR coalesce(hangup_cause, '') = 'USER_BUSY') -- busy isn't a failure
+              AND {$notBusyOrMissed}
             GROUP BY 1, 2 ORDER BY calls DESC LIMIT 8
             SQL, [$from, $to]);
         $carriers = DB::select(<<<'SQL'

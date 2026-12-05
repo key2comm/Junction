@@ -2,7 +2,7 @@
 import type { HTMLAttributes } from 'vue';
 import { cn } from '@/lib/utils';
 
-export type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline' | 'success' | 'warning' | 'orange';
+export type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline' | 'success' | 'warning' | 'orange' | 'purple';
 
 const props = withDefaults(defineProps<{ variant?: BadgeVariant; class?: HTMLAttributes['class'] }>(), { variant: 'default' });
 
@@ -14,6 +14,7 @@ const variants: Record<BadgeVariant, string> = {
     success: 'bg-success-lt',
     warning: 'bg-warning-lt',
     orange: 'bg-orange-lt',
+    purple: 'bg-purple-lt',
 };
 </script>
 

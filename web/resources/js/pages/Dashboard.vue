@@ -41,7 +41,7 @@ const props = defineProps<{
     update: { status: 'ok' | 'error'; latest: string | null; newer: boolean; url: string | null; checked_at: string; error: string | null } | null;
     /** High availability (a main server with a backup); null otherwise. */
     ha: { peer: string | null; connected: boolean; state: string | null; lag: number | null; files: { at: string } | null } | null;
-    last24h: { calls: number; answered: number; rejected: number; busy: number; failed: number; asr: number | null; acd: number | null; minutes: number; sell: string; buy: string; margin: string };
+    last24h: { calls: number; answered: number; rejected: number; busy: number; missed: number; failed: number; asr: number | null; acd: number | null; minutes: number; sell: string; buy: string; margin: string };
     activeCalls: number;
     lowBalance: { id: number; code: string; name: string; currency: string; low_balance_threshold: string; low_balance_alerted_at: string; available: string }[];
     unpaid: { id: number; number: string; account_code: string; account_name: string; currency: string; amount_due: string; due_at: string | null }[];
@@ -68,7 +68,7 @@ const release = (v: string) => `v${v.replace(/-(\w+)$/, ' $1')}`;
 const weekTotal = computed(() => props.week.reduce((t, d) => t + d.calls, 0));
 const weekBars = computed(() => dayBars(props.week));
 const hourChart = computed(() => hourBars(props.hours));
-// Busy calls are an outcome, not a failure.
+// Busy and missed calls are outcomes, not failures.
 const failed24h = computed(() => props.last24h.failed);
 
 // --- Server ---
@@ -309,7 +309,7 @@ const stale = computed(() => (props.system ? Date.now() - new Date(props.system.
                     <div class="rounded border p-2">
                         <p class="small text-secondary mb-1">Failed</p>
                         <p class="fs-2 fw-semibold tabular-nums lh-1 mb-1" :class="{ 'text-danger': failed24h > 0 && pct(failed24h, last24h.calls) >= 50 }">{{ n(failed24h) }}</p>
-                        <p class="small text-secondary mb-0">{{ n(last24h.rejected) }} rejected before routing · {{ n(last24h.busy) }} busy (not counted)</p>
+                        <p class="small text-secondary mb-0">{{ n(last24h.rejected) }} rejected before routing · {{ n(last24h.busy) }} busy, {{ n(last24h.missed) }} missed (not counted)</p>
                     </div>
                     <div v-if="billing" class="rounded border p-2">
                         <p class="small text-secondary mb-1">Margin</p>

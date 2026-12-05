@@ -20,7 +20,14 @@ class Cdr extends Model
     public const DIRECTIONS = ['carrier', 'pbx_out', 'pbx_in', 'pbx_local'];
 
     /** Not answered because the called party was busy (486, 600 busy everywhere): not a failure. */
-    public const BUSY_SQL = "(answered_at IS NULL AND (sip_code IN (486, 600) OR hangup_cause = 'USER_BUSY'))";
+    public const BUSY_SQL = "(answered_at IS NULL AND (coalesce(sip_code, 0) IN (486, 600) OR coalesce(hangup_cause, '') = 'USER_BUSY'))";
+
+    /** Missed: the caller hung up before it was answered (487 Request Terminated, ORIGINATOR_CANCEL). Not a failure. */
+    public const MISSED_SQL = "(answered_at IS NULL AND (coalesce(sip_code, 0) = 487 OR coalesce(hangup_cause, '') = 'ORIGINATOR_CANCEL')"
+        ." AND coalesce(sip_code, 0) NOT IN (486, 600) AND coalesce(hangup_cause, '') <> 'USER_BUSY')";
+
+    /** Neither busy nor missed: what's left of unanswered calls are failures or refusals. */
+    public const NOT_BUSY_OR_MISSED_SQL = 'NOT '.self::BUSY_SQL.' AND NOT '.self::MISSED_SQL;
 
     /** Incoming (a DID call, also when forwarded out again), outgoing or internal. */
     public function flow(): string
