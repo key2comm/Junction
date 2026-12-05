@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.2.0 (2026-12-06)
 
 ### Added
 - **Alerts for refused calls**: a customer's calls refused with **403 destination_not_allowed** (outside their dialing rules) or **503 no_sell_rate** (no rate in their tariff) now open an alert, emailed once per customer with the numbers they tried. It resolves by itself when the refusals stop, and emails again if they start again. On by default (any refused call within 15 minutes); the number of calls and minutes can be changed, or the alerts turned off, under Alerts → Rules.
