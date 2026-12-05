@@ -37,6 +37,11 @@ class AlertEngine
             'help' => "A trunk's average post-dial delay over the last hour is above {pdd_ms} ms (with at least {min_attempts} measured attempts)."],
         'gateway_failing' => ['label' => 'Gateway failing', 'kind' => 'operational', 'severity' => 'critical',
             'help' => "A gateway's last {attempts} attempts (within the last hour) all failed."],
+        // Calls the switch refused, per customer: usually a missing rate or a dialing rule to fix.
+        'destination_not_allowed' => ['label' => 'Calls refused: destination not allowed', 'kind' => 'operational', 'severity' => 'warning',
+            'help' => "{count} or more of a customer's calls refused with 403 destination_not_allowed (the number is outside the customer's dialing rules) within {minutes} minutes."],
+        'no_sell_rate' => ['label' => 'Calls refused: no sell rate', 'kind' => 'operational', 'severity' => 'warning',
+            'help' => "{count} or more of a customer's calls refused with 503 no_sell_rate (their tariff has no rate for the number) within {minutes} minutes."],
         'ha_backup' => ['label' => 'Backup server not in sync', 'kind' => 'operational', 'severity' => 'critical',
             'help' => 'High availability: the backup server is disconnected, or more than {max_lag_minutes} minutes behind. (Only on a main server with a backup set up.)'],
         // Server health (SystemHealth; shown on Settings → System health).
@@ -228,6 +233,43 @@ class AlertEngine
         return $rows->map(fn ($r) => ['key' => "short_call_pattern:{$r->id}:{$r->destination}", 'account_id' => $r->id,
             'title' => "{$this->code($r->id)}: {$r->n} very short answered calls to {$r->destination} in an hour",
             'details' => ['destination' => $r->destination, 'calls' => (int) $r->n]])->all();
+    }
+
+    // --- calls refused by routing (customers) ---
+
+    private function checkDestinationNotAllowed(array $p): array
+    {
+        return $this->refused('destination_not_allowed', 403, $p);
+    }
+
+    private function checkNoSellRate(array $p): array
+    {
+        return $this->refused('no_sell_rate', 503, $p);
+    }
+
+    /** Customers with calls refused for $reason in the last {minutes}: one alert each, listing the numbers. */
+    private function refused(string $reason, int $sip, array $p): array
+    {
+        $minutes = max(1, (int) ($p['minutes'] ?? 15));
+        $rows = DB::select(<<<'SQL'
+            SELECT customer_account_id AS id, count(*) AS n, max(started_at) AS last_at,
+                   (array_agg(DISTINCT coalesce(destination, callee)))[1:10] AS numbers, count(DISTINCT coalesce(destination, callee)) AS distinct_numbers
+            FROM cdrs
+            WHERE started_at >= now() - make_interval(mins => ?) AND hangup_cause = ? AND customer_account_id IS NOT NULL
+              AND customer_account_id <> ALL (?::bigint[])
+            GROUP BY customer_account_id
+            HAVING count(*) >= ?
+        SQL, [$minutes, $reason, '{'.implode(',', $this->excluded()).'}', max(1, (int) ($p['count'] ?? 1))]);
+
+        return array_map(fn ($r) => ['key' => "{$reason}:{$r->id}", 'account_id' => $r->id,
+            'title' => sprintf('%s: %d call(s) refused with %d %s in the last %d minutes', $this->code($r->id), $r->n, $sip, $reason, $minutes),
+            'details' => [
+                'reason' => Router::REASONS[$reason] ?? $reason,
+                'calls' => (int) $r->n,
+                'numbers' => array_values(array_filter(explode(',', trim((string) $r->numbers, '{}')))),
+                'distinct_numbers' => (int) $r->distinct_numbers,
+                'last_call_at' => (string) $r->last_at,
+            ]], $rows);
     }
 
     // --- operational rules (vendors) ---

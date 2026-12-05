@@ -145,6 +145,41 @@ class AlertsTest extends TestCase
         $this->assertSame(0, Alert::query()->where('status', 'open')->count());
     }
 
+    public function test_refused_calls_are_alerted_once_per_customer_and_resolve(): void
+    {
+        Settings::put(['mail.host' => 'smtp.example.com', 'mail.from_address' => 'alerts@switch.example', 'mail.admin_address' => 'noc@switch.example']);
+        $other = Account::factory()->create(['code' => 'OTHER']);
+        $this->cdr(['hangup_cause' => 'destination_not_allowed', 'sip_code' => 403, 'destination' => '33144556677']);
+        $this->cdr(['hangup_cause' => 'destination_not_allowed', 'sip_code' => 403, 'destination' => '4930123456']);
+        $this->cdr(['hangup_cause' => 'no_sell_rate', 'sip_code' => 503, 'destination' => '8613800000000', 'customer_account_id' => $other->id]);
+        $this->cdr(['hangup_cause' => 'no_sell_rate', 'destination' => '611', 'started_at' => now()->subMinutes(40)]); // too long ago
+
+        $this->run_();
+        $this->run_(); // still happening: no second email
+
+        $refused = Alert::query()->where('type', 'destination_not_allowed')->sole();
+        $this->assertSame([$this->customer->id, 'warning', 2], [$refused->account_id, $refused->severity, $refused->details['calls']]);
+        $this->assertStringContainsString('CUST: 2 call(s) refused with 403 destination_not_allowed', $refused->title);
+        $this->assertEqualsCanonicalizing(['33144556677', '4930123456'], $refused->details['numbers']);
+        $noRate = Alert::query()->where('type', 'no_sell_rate')->sole();
+        $this->assertSame([$other->id, 1, ['8613800000000']], [$noRate->account_id, $noRate->details['calls'], $noRate->details['numbers']]);
+        Mail::assertSent(AlertMail::class, 2);
+
+        // A threshold: only 3 or more refused calls.
+        $this->rule('no_sell_rate', ['params' => json_encode(['minutes' => 15, 'count' => 3])]);
+        $this->run_();
+        $this->assertSame('resolved', $noRate->fresh()->status);
+
+        // The refusals stop: the alert resolves, and a new one (and email) comes if they start again.
+        Cdr::query()->where('hangup_cause', 'destination_not_allowed')->update(['started_at' => now()->subHour()]);
+        $this->run_();
+        $this->assertSame('resolved', $refused->fresh()->status);
+        $this->cdr(['hangup_cause' => 'destination_not_allowed', 'destination' => '33144556677']);
+        $this->run_();
+        $this->assertSame(2, Alert::query()->where('type', 'destination_not_allowed')->count());
+        Mail::assertSent(AlertMail::class, 3);
+    }
+
     public function test_fraud_alerts_stay_until_handled_and_can_recur(): void
     {
         $this->cdr(['sell_cost' => '100']);
