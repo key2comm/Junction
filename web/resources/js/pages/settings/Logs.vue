@@ -73,9 +73,15 @@ watch(
 );
 onBeforeUnmount(() => clearTimeout(timer));
 
-const open = ref<Set<number>>(new Set());
-const toggle = (i: number) => (open.value.has(i) ? open.value.delete(i) : open.value.add(i));
-const newestFirst = computed(() => [...(props.search?.messages ?? [])].reverse());
+// Opened messages, by the message (so they stay open when the order flips).
+const open = ref<Set<string>>(new Set());
+const id = (m: SipMessage) => `${m.time}|${m.from}|${m.to}|${m.summary}`;
+const toggle = (m: SipMessage) => (open.value.has(id(m)) ? open.value.delete(id(m)) : open.value.add(id(m)));
+// Newest at the top by default, for both SIP messages and the FreeSWITCH log.
+const newest = ref(true);
+const messages = computed(() => (newest.value ? [...(props.search?.messages ?? [])].reverse() : (props.search?.messages ?? [])));
+const lines = computed(() => (newest.value ? [...(props.search?.lines ?? [])].reverse() : (props.search?.lines ?? [])));
+const order = computed(() => (newest.value ? 'newest first' : 'oldest first'));
 const time = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour12: false }) + `.${String(Math.floor((t % 1) * 1000)).padStart(3, '0')}`;
 // Responses by class; requests (REGISTER, INVITE...) in blue.
 function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outline' | 'secondary' {
@@ -117,7 +123,7 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
             </div>
             <div class="ss-grid gap-1">
                 <Label for="minutes">From</Label>
-                <select id="minutes" v-model.number="form.minutes" :class="selectClass">
+                <select id="minutes" v-model.number="form.minutes" :class="selectClass" class="ss-minw-48">
                     <option v-for="(label, m) in windows" :key="m" :value="Number(m)">{{ label }}</option>
                 </select>
             </div>
@@ -127,9 +133,14 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
                 <InputError :message="form.errors.text" />
             </div>
             <Button type="submit" :disabled="form.processing || searching">Search</Button>
-            <label class="d-flex align-items-center gap-2 small ss-span-sm-4">
-                <input v-model="follow" type="checkbox" class="form-check-input m-0" /> Keep refreshing (every 10 seconds), e.g. while a phone tries to connect
-            </label>
+            <div class="d-flex flex-wrap align-items-center column-gap-4 row-gap-2 small ss-span-sm-4">
+                <label class="d-flex align-items-center gap-2">
+                    <input v-model="follow" type="checkbox" class="form-check-input m-0" /> Keep refreshing (every 10 seconds), e.g. while a phone tries to connect
+                </label>
+                <label class="d-flex align-items-center gap-2">
+                    <input v-model="newest" type="checkbox" class="form-check-input m-0" /> Newest at the top
+                </label>
+            </div>
         </form>
 
         <div v-if="searching" class="d-flex align-items-center gap-2 text-secondary"><Spinner /> Searching on the server…</div>
@@ -139,7 +150,7 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
         <section v-else-if="search?.state === 'done' && search.source === 'sip'" class="ss-stack-2">
             <div class="small text-secondary">
                 {{ search.messages!.length }} message(s){{ search.messages!.length >= 500 ? ' (the latest 500)' : '' }}{{ search.query ? ` containing “${search.query}”` : '' }}
-                · {{ windows[String(search.minutes)] }} · searched {{ dateTime(search.at!) }} · newest first.
+                · {{ windows[String(search.minutes)] }} · searched {{ dateTime(search.at!) }} · {{ order }}.
                 SIP over TLS (5061) and WebSocket phones are encrypted and not shown.
             </div>
             <p v-if="!search.messages!.length" class="text-secondary mb-0">
@@ -149,8 +160,8 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
             </p>
             <div v-else class="card">
                 <div class="list-group list-group-flush">
-                    <div v-for="(m, i) in newestFirst" :key="i" class="list-group-item py-2">
-                        <button type="button" class="btn btn-link p-0 text-reset text-decoration-none w-100 text-start" @click="toggle(i)">
+                    <div v-for="(m, i) in messages" :key="`${id(m)}|${i}`" class="list-group-item py-2">
+                        <button type="button" class="btn btn-link p-0 text-reset text-decoration-none w-100 text-start" @click="toggle(m)">
                             <div class="d-flex flex-wrap align-items-center gap-2">
                                 <span class="font-monospace small text-secondary">{{ time(m.time) }}</span>
                                 <Badge :variant="variant(m.summary)" class="font-monospace">{{ m.summary.replace(/ SIP\/2\.0$/, '').slice(0, 80) }}</Badge>
@@ -158,7 +169,7 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
                                 <span class="small text-secondary">{{ m.transport }}</span>
                             </div>
                         </button>
-                        <pre v-if="open.has(i)" class="ss-ai-code mt-2 mb-0">{{ m.text }}</pre>
+                        <pre v-if="open.has(id(m))" class="ss-ai-code mt-2 mb-0">{{ m.text }}</pre>
                     </div>
                 </div>
             </div>
@@ -167,11 +178,11 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
         <!-- FreeSWITCH log -->
         <section v-else-if="search?.state === 'done' && search.source === 'freeswitch'" class="ss-stack-2">
             <div class="small text-secondary">
-                {{ search.lines!.length }} line(s){{ search.query ? ` containing “${search.query}”` : '' }} · {{ windows[String(search.minutes)] }} · searched {{ dateTime(search.at!) }} · oldest first.
+                {{ search.lines!.length }} line(s){{ search.query ? ` containing “${search.query}”` : '' }} · {{ windows[String(search.minutes)] }} · searched {{ dateTime(search.at!) }} · {{ order }}.
             </div>
             <div v-if="!search.readable" class="alert alert-danger mb-0">The FreeSWITCH log can't be read on this server.</div>
             <p v-else-if="!search.lines!.length" class="text-secondary mb-0">Nothing found.</p>
-            <pre v-else class="ss-ai-code mb-0" style="max-height: 70vh; overflow: auto">{{ search.lines!.join('\n') }}</pre>
+            <pre v-else class="ss-ai-code mb-0" style="max-height: 70vh; overflow: auto">{{ lines.join('\n') }}</pre>
         </section>
     </div>
 </template>

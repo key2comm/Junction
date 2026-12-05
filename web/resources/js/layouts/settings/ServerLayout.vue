@@ -45,8 +45,8 @@ const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof 
 const { can } = useAccess();
 const tabs = computed(() => allTabs.filter((t) => can(t.area)));
 const { isCurrentOrParentUrl } = useCurrentUrl();
-// The firewall and reports pages have wide tables; the others are single forms.
-const wide = computed(() => [firewall(), reports(), adminUsers(), editBackups(), auditLog(), systemHealth()].some((h) => isCurrentOrParentUrl(h)));
+// The firewall, reports and logs pages have wide tables or output; the others are single forms.
+const wide = computed(() => [firewall(), reports(), adminUsers(), editBackups(), auditLog(), systemHealth(), logs()].some((h) => isCurrentOrParentUrl(h)));
 </script>
 
 <template>
