@@ -10,20 +10,27 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Settings -> Firewall state: the whitelist/blacklist (FirewallEntry) and the
- * service lockdown (SSH, admin web login, PBX SIP).
+ * Settings -> Firewall state: the whitelist/blacklist (FirewallEntry), the
+ * service lockdown (SSH, admin web login, PBX SIP) and the countries blocked
+ * (or the only ones allowed), from App\Services\CountryRanges.
  *
  * Safety: a change that could lock people out (turning a lockdown on, or
  * removing a whitelist entry while one is on) is "pending" until an admin
  * confirms it. If nobody confirms within CONFIRM_SECONDS, the firewall helper
  * rolls the firewall back on its own and the app falls back to the saved
- * "fallback" lockdown (for whitelist removals: SSH/PBX lockdown off).
+ * "fallback" lockdown (for whitelist removals: SSH/PBX lockdown off) and,
+ * for a country change, the countries as they were ("fallback_countries").
  */
 final class FirewallPolicy
 {
     public const LOCKDOWN = 'firewall.lockdown';
 
     public const PENDING = 'firewall.pending';
+
+    /** {mode: off|block|allow, codes: list<string>} */
+    public const COUNTRIES = 'firewall.countries';
+
+    public const COUNTRY_MODES = ['off' => 'Off', 'block' => 'Block these countries', 'allow' => 'Allow only these countries'];
 
     /** Last status from the helper (fail2ban bans, SSH clients). */
     public const STATUS = 'softswitch.firewall.status';
@@ -57,6 +64,51 @@ final class FirewallPolicy
         }
 
         return self::flags(Settings::get(self::LOCKDOWN, []));
+    }
+
+    /** @return array{mode: string, codes: list<string>} the countries in force (an unconfirmed change past its deadline doesn't count) */
+    public static function countries(): array
+    {
+        $pending = Settings::get(self::PENDING);
+        if (is_array($pending) && self::expired($pending) && array_key_exists('fallback_countries', $pending)) {
+            return self::countryValue($pending['fallback_countries']);
+        }
+
+        return self::countryValue(Settings::get(self::COUNTRIES));
+    }
+
+    /** Save countries that could cut someone off: applied with the helper's rollback timer, kept only if confirmed. */
+    public static function beginCountries(array $countries, array $fallback, string $what): void
+    {
+        Settings::put([
+            self::COUNTRIES => self::countryValue($countries),
+            self::PENDING => [
+                'until' => CarbonImmutable::now()->addSeconds(self::CONFIRM_SECONDS)->toIso8601String(),
+                'what' => $what,
+                'helper' => true,
+                'fallback' => self::lockdown(),
+                'fallback_countries' => self::countryValue($fallback),
+            ],
+        ]);
+        Cache::forget(self::ERROR);
+        ApplyFirewallPolicy::dispatch(confirm: true);
+    }
+
+    /** Save countries that can't lock anyone out (fewer blocked) and apply them. */
+    public static function setCountries(array $countries): void
+    {
+        Settings::put([self::COUNTRIES => self::countryValue($countries)]);
+        ApplyFirewallPolicy::dispatch();
+    }
+
+    /** Put back what a pending change replaced (its lockdown, and its countries if it changed them). */
+    public static function restoreFallback(array $pending): void
+    {
+        $values = [self::LOCKDOWN => self::flags($pending['fallback'] ?? []), self::PENDING => null];
+        if (array_key_exists('fallback_countries', $pending)) {
+            $values[self::COUNTRIES] = self::countryValue($pending['fallback_countries']);
+        }
+        Settings::put($values);
     }
 
     /** @return array{until: string, what: string, helper: bool, fallback: array}|null a change waiting for confirmation */
@@ -104,7 +156,7 @@ final class FirewallPolicy
         }
         Settings::put([self::PENDING => null]);
         if ($pending['helper'] ?? false) {
-            \App\Jobs\ConfirmFirewallPolicy::dispatch($pending['fallback']);
+            \App\Jobs\ConfirmFirewallPolicy::dispatch($pending['fallback'], $pending['fallback_countries'] ?? null);
         }
 
         return true;
@@ -125,7 +177,7 @@ final class FirewallPolicy
         if (! $force && ! $past) {
             return false;
         }
-        Settings::put([self::LOCKDOWN => self::flags($pending['fallback'] ?? []), self::PENDING => null]);
+        self::restoreFallback($pending);
         Cache::put(self::ERROR, "The firewall change \"{$pending['what']}\" wasn't confirmed in time, so it was undone.", now()->addDay());
         ApplyFirewallPolicy::dispatch(rollbackFirst: (bool) ($pending['helper'] ?? false));
 
@@ -180,6 +232,15 @@ final class FirewallPolicy
                 $lines[] = 'lock '.$service;
             }
         }
+        // Countries: "geo-mode block|allow", then "geo <network>" lines (the whitelist, carriers,
+        // private networks and replies to the switch's own connections are never affected).
+        $countries = self::countries();
+        if ($countries['mode'] !== 'off' && $countries['codes'] !== []) {
+            $lines[] = 'geo-mode '.$countries['mode'];
+            foreach (app(CountryRanges::class)->networks($countries['codes']) as $net) {
+                $lines[] = 'geo '.$net;
+            }
+        }
 
         return implode("\n", $lines)."\n";
     }
@@ -190,6 +251,17 @@ final class FirewallPolicy
         $value = is_array($value) ? $value : [];
 
         return ['ssh' => (bool) ($value['ssh'] ?? false), 'web' => (bool) ($value['web'] ?? false), 'pbx' => (bool) ($value['pbx'] ?? false)];
+    }
+
+    /** @return array{mode: string, codes: list<string>} */
+    public static function countryValue(mixed $value): array
+    {
+        $value = is_array($value) ? $value : [];
+        $mode = isset(self::COUNTRY_MODES[$value['mode'] ?? '']) ? $value['mode'] : 'off';
+        $codes = array_values(array_unique(array_filter((array) ($value['codes'] ?? []), fn ($c) => is_string($c) && preg_match('/^[A-Z]{2}$/', $c))));
+        sort($codes);
+
+        return ['mode' => $codes === [] ? 'off' : $mode, 'codes' => $codes];
     }
 
     private static function expired(array $pending): bool

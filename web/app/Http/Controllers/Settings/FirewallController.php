@@ -4,18 +4,22 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\ApplyFirewallPolicy;
+use App\Jobs\RefreshCountryData;
 use App\Jobs\RefreshFirewallStatus;
 use App\Jobs\UnbanAddress;
 use App\Models\FirewallEntry;
 use App\Models\Gateway;
+use App\Services\CountryRanges;
 use App\Services\FirewallPolicy;
 use App\Services\FirewallSync;
 use App\Support\Dns;
 use App\Support\IpNet;
+use App\Support\Settings;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,7 +35,7 @@ class FirewallController extends Controller
 {
     public const DURATIONS = ['' => null, '1h' => 'PT1H', '1d' => 'P1D', '7d' => 'P7D', '30d' => 'P30D'];
 
-    public function index(Request $request): Response
+    public function index(Request $request, CountryRanges $ranges): Response
     {
         FirewallPolicy::finalizeExpired();
         $ip = $request->ip();
@@ -58,9 +62,14 @@ class FirewallController extends Controller
             'services' => FirewallPolicy::SERVICES,
             'pending' => FirewallPolicy::pending(),
             'error' => Cache::get(FirewallPolicy::ERROR),
-            'you' => ['ip' => $ip, 'trusted' => FirewallPolicy::isTrusted($ip)],
+            'you' => ['ip' => $ip, 'trusted' => FirewallPolicy::isTrusted($ip), 'country' => ($cc = $this->countryOf($ranges, $ip)) ? ['code' => $cc, 'name' => CountryRanges::name($cc)] : null],
+            'countries' => FirewallPolicy::countries(),
+            'countryModes' => FirewallPolicy::COUNTRY_MODES,
+            'countryList' => $this->countryList($ranges),
+            'countryData' => [...CountryRanges::meta(), 'available' => $ranges->available()],
             'status' => $status === null ? null : [
                 'checked_at' => $status['checked_at'] ?? null,
+                'geo_dropped' => $status['geo_dropped'] ?? null,
                 'ssh_clients' => array_map(fn ($c) => ['ip' => $c, 'trusted' => IpNet::inAny($c, $trusted)], $status['ssh_clients'] ?? []),
                 'bans' => array_map(fn ($b) => [
                     'ip' => $b['ip'], 'jail' => $b['jail'], 'banned_at' => $time($b['banned_at'] ?? null), 'until' => $time($b['until'] ?? null),
@@ -154,6 +163,95 @@ class FirewallController extends Controller
         Inertia::flash('toast', ['type' => 'warning', 'message' => 'Applied. Check you can still connect, then confirm the change above.']);
 
         return to_route('firewall.index');
+    }
+
+    /**
+     * Countries: block some, or allow only some. Anything that could cut
+     * someone off (more blocked, or fewer allowed) is applied with the
+     * rollback timer and has to be confirmed, like a lockdown.
+     */
+    public function countries(Request $request, CountryRanges $ranges): RedirectResponse
+    {
+        $data = $request->validate([
+            'mode' => ['required', Rule::in(array_keys(FirewallPolicy::COUNTRY_MODES))],
+            'codes' => ['array', 'max:300'],
+            'codes.*' => ['string', 'regex:/^[A-Z]{2}$/'],
+        ]);
+        $this->refuseWhilePending('countries');
+        $new = FirewallPolicy::countryValue(['mode' => $data['mode'], 'codes' => $data['mode'] === 'off' ? [] : ($data['codes'] ?? [])]);
+        if ($data['mode'] !== 'off' && $new['codes'] === []) {
+            throw ValidationException::withMessages(['countries' => 'Choose at least one country.']);
+        }
+        $old = FirewallPolicy::countries();
+        if ($new === $old) {
+            return to_route('firewall.index');
+        }
+
+        if ($new['mode'] !== 'off') {
+            if (! $ranges->available()) {
+                throw ValidationException::withMessages(['countries' => 'The country data has not been downloaded yet. Click Download, wait for it to finish, then save again.']);
+            }
+            $unknown = array_diff($new['codes'], array_keys($this->countryList($ranges)));
+            if ($unknown !== []) {
+                throw ValidationException::withMessages(['countries' => 'Unknown country: '.implode(', ', $unknown).'.']);
+            }
+            // Don't let an admin cut off their own connection.
+            $ip = (string) $request->ip();
+            if (! FirewallPolicy::isTrusted($ip)) {
+                $cc = $this->countryOf($ranges, $ip);
+                $public = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+                $blocked = $new['mode'] === 'block' ? $cc !== null && in_array($cc, $new['codes'], true) : $public && ! in_array($cc, $new['codes'], true);
+                if ($blocked) {
+                    $where = $cc ? 'registered in '.CountryRanges::name($cc) : 'not registered to any country';
+                    throw ValidationException::withMessages(['countries' => "That would block your own connection ({$ip}, {$where}). Add your address to the whitelist first."]);
+                }
+            }
+        }
+
+        $tighter = match (true) {
+            $new['mode'] === 'off' => false,
+            $old['mode'] !== $new['mode'] => true,
+            $new['mode'] === 'block' => array_diff($new['codes'], $old['codes']) !== [],
+            default => array_diff($old['codes'], $new['codes']) !== [],
+        };
+        if (! $tighter) {
+            FirewallPolicy::setCountries($new);
+            Inertia::flash('toast', ['type' => 'success', 'message' => 'Countries saved. The firewall updates in a few seconds.']);
+
+            return to_route('firewall.index');
+        }
+
+        $names = implode(', ', array_map(fn ($c) => CountryRanges::name($c), array_slice($new['codes'], 0, 5))).(count($new['codes']) > 5 ? ' and '.(count($new['codes']) - 5).' more' : '');
+        FirewallPolicy::beginCountries($new, $old, ($new['mode'] === 'block' ? 'Block ' : 'Allow only ').$names);
+        Inertia::flash('toast', ['type' => 'warning', 'message' => 'Applied. Check you (and your phones and customers) can still connect, then confirm the change above.']);
+
+        return to_route('firewall.index');
+    }
+
+    /** Download the registries' country data again (on the queue). */
+    public function countryData(): RedirectResponse
+    {
+        Settings::put([CountryRanges::META => [...array_diff_key(CountryRanges::meta(), ['error' => 1, 'error_at' => 1]), 'downloading' => true]]);
+        RefreshCountryData::dispatch();
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Downloading the country data. This takes a minute or two.']);
+
+        return to_route('firewall.index');
+    }
+
+    /** @return array<string, string> code => name, cached for the data in use */
+    private function countryList(CountryRanges $ranges): array
+    {
+        return Cache::remember('softswitch.firewall.country_list.'.(CountryRanges::meta()['updated_at'] ?? 'none'), 86400, fn () => $ranges->countries());
+    }
+
+    private function countryOf(CountryRanges $ranges, ?string $ip): ?string
+    {
+        if ($ip === null) {
+            return null;
+        }
+
+        return Cache::remember('softswitch.firewall.country_of.'.md5($ip.'|'.(CountryRanges::meta()['updated_at'] ?? 'none')), 3600,
+            fn () => $ranges->lookup($ip) ?? '') ?: null;
     }
 
     public function confirm(): RedirectResponse
