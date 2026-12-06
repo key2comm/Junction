@@ -16,7 +16,7 @@ use Throwable;
 /**
  * Evaluates the alert rules (every minute) against recent call records.
  * Each finding is upserted by its dedupe key: new problems are opened (and
- * emailed once, and may suspend the customer); continuing ones are refreshed;
+ * emailed once and posted to the alert channels, and may suspend the customer); continuing ones are refreshed;
  * operational problems that cleared are resolved automatically. Fraud alerts
  * stay until an admin acknowledges or resolves them.
  */
@@ -111,12 +111,16 @@ class AlertEngine
                     $this->suspend($alert);
                 }
                 $this->email($alert);
+                AlertNotifier::dispatch($alert, 'opened');
             }
 
             // Operational problems that are no longer happening resolve themselves.
             if ($meta['kind'] === 'operational') {
-                $counts['resolved'] += Alert::query()->where('type', $type)->where('status', 'open')
-                    ->whereNotIn('key', $seen)->update(['status' => 'resolved', 'resolved_at' => now()]);
+                foreach (Alert::query()->where('type', $type)->where('status', 'open')->whereNotIn('key', $seen)->get() as $gone) {
+                    $gone->update(['status' => 'resolved', 'resolved_at' => now()]);
+                    AlertNotifier::dispatch($gone, 'resolved');
+                    $counts['resolved']++;
+                }
             }
         }
 

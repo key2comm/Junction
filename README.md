@@ -14,7 +14,7 @@ Junction is an open Class 4 (wholesale carrier) switch. It routes VoIP traffic b
 - **Carriers and rates**: SIP trunks per carrier (IP/FQDN, UDP/TCP/TLS), inbound and outbound call limits, codecs, CSV rate import, and tariffs built from carrier rates plus a markup.
 - **Billing (optional)**: prepaid and postpaid customers, credit limits, monthly invoices, billing profiles (per-minute, unlimited Canada/USA, or minute pools), sales taxes for Canada and the US, and carrier payables. You can switch billing off for routing-only use.
 - **Light hosted PBX**: extensions, voicemail, IVR, DIDs and a WebRTC browser phone.
-- **Monitoring**: live calls, call records with a SIP PCAP for every call, carrier quality stats (ASR, ACD, PDD) and email alerts.
+- **Monitoring**: live calls, call records with a SIP PCAP for every call, carrier quality stats (ASR, ACD, PDD) and alerts by email, Slack, Microsoft Teams or webhook.
 - **Customer portal**: customers see their balance, calls, invoices, rates and API tokens. They never see your carriers or costs.
 - **REST API**: bearer tokens, customer-scoped tokens, and an OpenAPI 3.1 spec.
 - **High availability**: a live backup server kept in sync with the main one, made the main server with one click.
