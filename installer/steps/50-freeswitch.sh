@@ -74,7 +74,10 @@ build_lib sofia-sip freeswitch/sofia-sip "$SS_SOFIA_SIP_REF"
 # without it (mod_sofia then can't sign or verify calls) and the admin UI says so.
 stir="none"
 if [ "$SS_STIR_SHAKEN" = yes ]; then
-	if optional=1 build_lib libks signalwire/libks "$SS_LIBKS_REF" 		&& optional=1 build_lib libjwt benmcollins/libjwt "$SS_LIBJWT_REF" 		&& optional=1 build_lib libstirshaken signalwire/libstirshaken "$SS_STIRSHAKEN_REF"; then
+	# libks relies on <openssl/ssl.h> including <openssl/err.h>, which OpenSSL 3.5 (EL10) no longer does.
+	if optional=1 cflags="-include openssl/err.h" build_lib libks signalwire/libks "$SS_LIBKS_REF" \
+		&& optional=1 build_lib libjwt benmcollins/libjwt "$SS_LIBJWT_REF" \
+		&& optional=1 build_lib libstirshaken signalwire/libstirshaken "$SS_STIRSHAKEN_REF"; then
 		stir="${SS_STIRSHAKEN_REF:0:12}"
 	else
 		warn "STIR/SHAKEN libraries failed to build (logs in $SS_BUILD_DIR); FreeSWITCH is built without STIR/SHAKEN"
