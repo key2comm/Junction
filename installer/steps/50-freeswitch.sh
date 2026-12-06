@@ -95,8 +95,11 @@ if [ "$SS_STIR_SHAKEN" = yes ]; then
 fi
 
 # Bump fs_recipe when the way FreeSWITCH is built changes, so servers rebuild it.
-fs_recipe=2
+fs_recipe=3
 fs_ref="$SS_FREESWITCH_REF+$(sha1sum "$SS_ROOT/deploy/freeswitch/modules.conf" | cut -c1-12)+stir-$stir+r$fs_recipe"
+# stirshaken.pc leaves out libks's include directory, which stir_shaken.h needs.
+stir_cflags=""
+[ "$stir" = none ] || stir_cflags="$(pkg-config --cflags stirshaken libks2)"
 if built freeswitch "$fs_ref"; then
 	info "FreeSWITCH $SS_FREESWITCH_REF already installed"
 else
@@ -106,6 +109,7 @@ else
 		cd "$SS_BUILD_DIR/freeswitch"
 		./bootstrap.sh -j
 		cp "$SS_ROOT/deploy/freeswitch/modules.conf" modules.conf
+		if [ -n "$stir_cflags" ]; then export STIRSHAKEN_CFLAGS="$stir_cflags"; fi
 		./configure --prefix="$SS_FS_PREFIX" --disable-libvpx --disable-libyuv
 		# From scratch: objects left by an earlier build don't notice new configure
 		# results (e.g. libstirshaken found), so mod_sofia would be relinked without it.
@@ -115,6 +119,10 @@ else
 		make sounds-install moh-install || echo "WARN: sound download failed"
 	) > "$SS_BUILD_DIR/freeswitch.log" 2>&1 || die "FreeSWITCH build failed; see $SS_BUILD_DIR/freeswitch.log"
 	mark_built freeswitch "$fs_ref"
+	# FreeSWITCH's build goes on past a module that fails to compile, so check.
+	if [ "$stir" != none ] && ! ldd "$SS_FS_PREFIX/lib/freeswitch/mod/mod_sofia.so" | grep -q libstirshaken; then
+		warn "mod_sofia was built without STIR/SHAKEN (see 'making all mod_sofia' in $SS_BUILD_DIR/freeswitch.log)"
+	fi
 fi
 
 
