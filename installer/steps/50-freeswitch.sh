@@ -94,7 +94,9 @@ if [ "$SS_STIR_SHAKEN" = yes ]; then
 	fi
 fi
 
-fs_ref="$SS_FREESWITCH_REF+$(sha1sum "$SS_ROOT/deploy/freeswitch/modules.conf" | cut -c1-12)+stir-$stir"
+# Bump fs_recipe when the way FreeSWITCH is built changes, so servers rebuild it.
+fs_recipe=2
+fs_ref="$SS_FREESWITCH_REF+$(sha1sum "$SS_ROOT/deploy/freeswitch/modules.conf" | cut -c1-12)+stir-$stir+r$fs_recipe"
 if built freeswitch "$fs_ref"; then
 	info "FreeSWITCH $SS_FREESWITCH_REF already installed"
 else
@@ -105,6 +107,9 @@ else
 		./bootstrap.sh -j
 		cp "$SS_ROOT/deploy/freeswitch/modules.conf" modules.conf
 		./configure --prefix="$SS_FS_PREFIX" --disable-libvpx --disable-libyuv
+		# From scratch: objects left by an earlier build don't notice new configure
+		# results (e.g. libstirshaken found), so mod_sofia would be relinked without it.
+		make clean
 		make -j"$jobs"
 		make install
 		make sounds-install moh-install || echo "WARN: sound download failed"
