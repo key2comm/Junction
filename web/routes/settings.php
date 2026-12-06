@@ -107,6 +107,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('settings/firewall/entries', [FirewallController::class, 'store'])->middleware(RequirePassword::class)->name('firewall.entries.store');
         Route::delete('settings/firewall/entries/{entry}', [FirewallController::class, 'destroy'])->middleware(RequirePassword::class)->name('firewall.entries.destroy');
         Route::put('settings/firewall/lockdown', [FirewallController::class, 'lockdown'])->middleware(RequirePassword::class)->name('firewall.lockdown');
+        Route::put('settings/firewall/countries', [FirewallController::class, 'countries'])->middleware(RequirePassword::class)->name('firewall.countries');
+        Route::post('settings/firewall/countries/data', [FirewallController::class, 'countryData'])->middleware('throttle:6,1')->name('firewall.countries.data');
         Route::post('settings/firewall/confirm', [FirewallController::class, 'confirm'])->name('firewall.confirm');
         Route::post('settings/firewall/undo', [FirewallController::class, 'undo'])->name('firewall.undo');
         Route::post('settings/firewall/refresh', [FirewallController::class, 'refresh'])->middleware('throttle:12,1')->name('firewall.refresh');

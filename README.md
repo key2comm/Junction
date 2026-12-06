@@ -19,7 +19,7 @@ Junction is an open Class 4 (wholesale carrier) switch. It routes VoIP traffic b
 - **REST API**: bearer tokens, customer-scoped tokens, and an OpenAPI 3.1 spec.
 - **High availability**: a live backup server kept in sync with the main one, made the main server with one click.
 - **Admin users**: invite people by email with an access level: Owner, Admin, Operations (NOC), Billing or Read-only.
-- **Security**: Let's Encrypt SSL, a firewall manager with automatic rollback, fail2ban, and SELinux left in enforcing mode.
+- **Security**: Let's Encrypt SSL, a firewall manager with automatic rollback and country blocking, fail2ban, and SELinux left in enforcing mode.
 
 ## Requirements
 

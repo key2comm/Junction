@@ -4,7 +4,6 @@ namespace App\Jobs;
 
 use App\Services\FirewallPolicy;
 use App\Services\FirewallSync;
-use App\Support\Settings;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
@@ -19,15 +18,19 @@ class ConfirmFirewallPolicy implements ShouldQueue
 
     public int $tries = 1;
 
-    /** @param  array{ssh: bool, web: bool, pbx: bool}  $fallback */
-    public function __construct(public array $fallback) {}
+    /**
+     * @param  array{ssh: bool, web: bool, pbx: bool}  $fallback
+     * @param  array{mode: string, codes: list<string>}|null  $fallbackCountries  set when the change was to the countries
+     */
+    public function __construct(public array $fallback, public ?array $fallbackCountries = null) {}
 
     public function handle(FirewallSync $firewall): void
     {
         if ($firewall->confirm()) {
             return;
         }
-        Settings::put([FirewallPolicy::LOCKDOWN => $this->fallback]);
+        FirewallPolicy::restoreFallback(['fallback' => $this->fallback]
+            + ($this->fallbackCountries !== null ? ['fallback_countries' => $this->fallbackCountries] : []));
         Cache::put(FirewallPolicy::ERROR, 'The confirmation arrived after the firewall had already undone the change. Please make it again.', now()->addDay());
         $firewall->applyPolicy();
     }

@@ -65,7 +65,7 @@ class FirewallTest extends TestCase
     public function test_page_shows_lists_bans_and_your_address(): void
     {
         $this->asAdmin()->get(route('firewall.index'))->assertOk()->assertInertia(fn (Assert $p) => $p
-            ->component('settings/Firewall')->where('you', ['ip' => self::OFFICE, 'trusted' => false])->where('status', null));
+            ->component('settings/Firewall')->where('you', ['ip' => self::OFFICE, 'trusted' => false, 'country' => null])->where('status', null));
 
         Cache::put(FirewallPolicy::STATUS, ['pending' => false, 'utc_offset' => '+0000', 'ssh_clients' => [self::OFFICE],
             'bans' => [['jail' => 'freeswitch', 'ip' => '23.94.174.242', 'banned_at' => '2026-11-08 03:31:21', 'seconds' => 3600, 'until' => '2026-11-08 04:31:21']],

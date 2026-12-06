@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchSelect } from '@/components/ui/search-select';
 import { dateTime } from '@/lib/format';
 import { selectClass } from '@/lib/ui';
 import { show as showAccount } from '@/routes/accounts';
@@ -26,6 +27,7 @@ type Entry = {
     user: string | null;
 };
 type Service = 'ssh' | 'web' | 'pbx';
+type CountryMode = 'off' | 'block' | 'allow';
 
 const props = defineProps<{
     allow: Entry[];
@@ -35,9 +37,14 @@ const props = defineProps<{
     services: Record<Service, string>;
     pending: { until: string; what: string; helper: boolean } | null;
     error: string | null;
-    you: { ip: string; trusted: boolean };
+    you: { ip: string; trusted: boolean; country: { code: string; name: string } | null };
+    countries: { mode: CountryMode; codes: string[] };
+    countryModes: Record<CountryMode, string>;
+    countryList: Record<string, string>;
+    countryData: { available: boolean; updated_at?: string; ranges?: number; countries?: number; error?: string; error_at?: string; downloading?: boolean };
     status: {
         checked_at: string | null;
+        geo_dropped: number | null;
         ssh_clients: { ip: string; trusted: boolean }[];
         bans: { ip: string; jail: string; banned_at: string | null; until: string | null }[];
     } | null;
@@ -66,7 +73,7 @@ const timer = setInterval(() => (now.value = Date.now()), 1000);
 onBeforeUnmount(() => clearInterval(timer));
 const secondsLeft = computed(() => (props.pending ? Math.max(0, Math.round((new Date(props.pending.until).getTime() - now.value) / 1000)) : 0));
 const countdown = computed(() => `${Math.floor(secondsLeft.value / 60)}:${String(secondsLeft.value % 60).padStart(2, '0')}`);
-const { start, stop } = usePoll(5000, { only: ['pending', 'lockdown', 'error', 'status', 'allow'] }, { autoStart: false });
+const { start, stop } = usePoll(5000, { only: ['pending', 'lockdown', 'countries', 'error', 'status', 'allow'] }, { autoStart: false });
 watch(
     () => props.pending,
     (p) => (p ? start() : stop()),
@@ -84,6 +91,46 @@ const remove = (e: Entry) => {
             : `Remove ${e.value} from the blacklist? It can connect again.`;
     if (confirm(text)) router.delete(FirewallController.destroy.url(e.id), { preserveScroll: true });
 };
+// Countries: block some, or allow only some.
+const geoMode = ref<CountryMode>(props.countries.mode);
+const geoCodes = ref<string[]>([...props.countries.codes]);
+watch(
+    () => props.countries,
+    (c) => ((geoMode.value = c.mode), (geoCodes.value = [...c.codes])),
+);
+const geoPick = ref<string | null>(null);
+const geoOptions = computed(() =>
+    Object.entries(props.countryList)
+        .filter(([code]) => !geoCodes.value.includes(code))
+        .map(([code, name]) => ({ value: code, label: name, hint: code })),
+);
+watch(geoPick, (code) => {
+    if (code && !geoCodes.value.includes(code)) geoCodes.value = [...geoCodes.value, code].sort();
+    geoPick.value = null;
+});
+const countryName = (code: string) => props.countryList[code] ?? code;
+const geoChanged = computed(
+    () => geoMode.value !== props.countries.mode || (geoMode.value !== 'off' && geoCodes.value.join() !== props.countries.codes.join()),
+);
+const geoError = ref<string | null>(null);
+const geoSaving = ref(false);
+function saveCountries() {
+    geoError.value = null;
+    router.put(
+        FirewallController.countries.url(),
+        { mode: geoMode.value, codes: geoMode.value === 'off' ? [] : geoCodes.value },
+        {
+            preserveScroll: true,
+            onStart: () => (geoSaving.value = true),
+            onFinish: () => (geoSaving.value = false),
+            onError: (e) => (geoError.value = e.countries ?? e.mode ?? Object.values(e)[0] ?? null),
+        },
+    );
+}
+const downloading = computed(() => !!props.countryData.downloading);
+const dataPoll = usePoll(3000, { only: ['countryData', 'countryList', 'you'] }, { autoStart: false });
+watch(downloading, (d) => (d ? dataPoll.start() : dataPoll.stop()), { immediate: true });
+
 const expiry = (e: Entry) => (e.expires_at ? `until ${dateTime(e.expires_at)}` : 'permanent');
 </script>
 
@@ -120,6 +167,7 @@ const expiry = (e: Entry) => (e.expires_at ? `until ${dateTime(e.expires_at)}` :
             You are connecting from <span class="font-monospace fw-medium">{{ you.ip }}</span>
             <Badge v-if="you.trusted" class="ms-1">whitelisted</Badge>
             <Badge v-else variant="secondary" class="ms-1">not whitelisted</Badge>
+            <span v-if="you.country" class="ms-1 small text-secondary">(registered in {{ you.country.name }})</span>
         </p>
 
         <!-- Lockdown -->
@@ -150,6 +198,63 @@ const expiry = (e: Entry) => (e.expires_at ? `until ${dateTime(e.expires_at)}` :
                 Locked out of the admin pages? Over SSH run
                 <code>sudo -u softswitch php /var/www/html/artisan softswitch:firewall unlock</code>.
             </p>
+        </section>
+
+        <!-- Countries -->
+        <section class="ss-stack-3 rounded border p-3">
+            <Heading
+                variant="small"
+                title="Countries"
+                description="Block new connections from some countries, or allow only some. It applies to everything on this server (PBX phones, admin pages, SSH), except: the whitelist, customers' and carriers' SIP trunks, private networks, and replies to calls and connections the switch makes itself. Blocking more is applied for 3 minutes first; you confirm it once you've checked you can still connect."
+            />
+            <div class="ss-grid gap-3 ss-cols-sm-2">
+                <div class="ss-grid gap-1">
+                    <Label for="geo_mode">Countries</Label>
+                    <select id="geo_mode" v-model="geoMode" :class="selectClass" :disabled="!!pending">
+                        <option v-for="(label, m) in countryModes" :key="m" :value="m">{{ label }}</option>
+                    </select>
+                </div>
+                <div v-if="geoMode !== 'off'" class="ss-grid gap-1">
+                    <Label for="geo_add">Add a country</Label>
+                    <SearchSelect
+                        id="geo_add"
+                        v-model="geoPick"
+                        :options="geoOptions"
+                        :disabled="!!pending || !countryData.available"
+                        :placeholder="countryData.available ? 'Choose a country…' : 'Download the country data first'"
+                        search-placeholder="Country name or code"
+                    />
+                </div>
+            </div>
+            <div v-if="geoMode !== 'off'" class="d-flex flex-wrap gap-2">
+                <span v-for="c in geoCodes" :key="c" class="badge bg-secondary-lt fs-5 d-inline-flex align-items-center gap-1">
+                    {{ countryName(c) }} <span class="text-secondary">{{ c }}</span>
+                    <button type="button" class="btn-close ms-1" style="font-size: 0.6rem" :aria-label="`Remove ${countryName(c)}`" :disabled="!!pending" @click="geoCodes = geoCodes.filter((x) => x !== c)"></button>
+                </span>
+                <span v-if="!geoCodes.length" class="small text-secondary">No countries chosen yet.</span>
+            </div>
+            <p v-if="geoMode === 'allow'" class="small text-secondary mb-0">
+                Everything else is blocked, so include every country your phones, staff and monitoring connect from (or whitelist them).
+            </p>
+            <InputError :message="geoError ?? undefined" />
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <Button :disabled="geoSaving || !geoChanged || !!pending" @click="saveCountries">Save countries</Button>
+                <span v-if="countries.mode !== 'off' && status?.geo_dropped != null" class="small text-secondary">
+                    {{ status.geo_dropped.toLocaleString() }} packets dropped by the country rules since they were last loaded.
+                </span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2 small text-secondary border-top pt-2">
+                <span v-if="downloading">Downloading the country data…</span>
+                <span v-else-if="countryData.available && countryData.updated_at">
+                    Country data from the regional internet registries (ARIN, RIPE NCC, APNIC, LACNIC, AFRINIC), downloaded {{ dateTime(countryData.updated_at) }}:
+                    {{ countryData.ranges?.toLocaleString() }} networks in {{ countryData.countries }} countries. Updated every week while countries are in use.
+                </span>
+                <span v-else>The country data (from the regional internet registries) hasn't been downloaded yet.</span>
+                <Button size="sm" variant="outline" :disabled="downloading" @click="post(FirewallController.countryData.url())">
+                    {{ countryData.available ? 'Download again' : 'Download' }}
+                </Button>
+            </div>
+            <div v-if="countryData.error && !downloading" class="small text-danger">{{ countryData.error }}</div>
         </section>
 
         <div class="ss-grid gap-4 ss-cols-lg-2">

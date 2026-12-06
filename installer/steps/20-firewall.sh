@@ -18,7 +18,7 @@ carriers=/etc/nftables/softswitch-carriers.nft
 [ -f "$carriers" ] || install -m 0600 /dev/null "$carriers"
 policy=/etc/nftables/softswitch-policy.nft
 if [ ! -s "$policy" ]; then
-	printf 'flush set inet softswitch %s\n' trusted trusted6 blocked blocked6 locked_tcp locked_udp > "$policy"
+	printf 'flush set inet softswitch %s\n' trusted trusted6 blocked blocked6 locked_tcp locked_udp geo4 geo6 > "$policy"
 	chmod 0600 "$policy"
 fi
 

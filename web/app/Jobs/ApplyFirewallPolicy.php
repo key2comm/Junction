@@ -34,7 +34,7 @@ class ApplyFirewallPolicy implements ShouldQueue
             // A change that couldn't be applied isn't waiting for anyone: fall back now.
             if ($this->confirm && is_array(Settings::get(FirewallPolicy::PENDING))) {
                 $pending = Settings::get(FirewallPolicy::PENDING);
-                Settings::put([FirewallPolicy::LOCKDOWN => $pending['fallback'] ?? [], FirewallPolicy::PENDING => null]);
+                FirewallPolicy::restoreFallback($pending);
                 Cache::put(FirewallPolicy::ERROR, "The firewall change \"{$pending['what']}\" was not applied: {$e->getMessage()}", now()->addDay());
             }
             throw $e;

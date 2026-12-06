@@ -118,3 +118,10 @@ Schedule::call(fn () => \App\Support\Audit::prune())->name('softswitch:prune-aud
 // arrived outside the months made so far). Nothing is ever deleted.
 Schedule::call(fn () => \App\Services\CdrPartitions::create())->name('softswitch:cdr-partitions')->dailyAt('00:20')
     ->when(fn () => HighAvailability::role() !== 'standby');
+
+// Settings → Firewall → Countries: the registries' country data, fresh each week (only while countries are blocked).
+Schedule::call(function () {
+    if (\App\Services\FirewallPolicy::countries()['mode'] !== 'off') {
+        \App\Jobs\RefreshCountryData::dispatch();
+    }
+})->name('softswitch:country-data')->weeklyOn(0, '03:40');
