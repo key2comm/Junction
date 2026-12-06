@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Block countries, or allow only some** (Settings → Firewall → Countries). Choose *Block these countries* or *Allow only these countries* and pick the countries. New connections from elsewhere are dropped for everything on the server (PBX phones, admin pages, SSH). Never affected: the whitelist, customers' and carriers' SIP trunks, private networks, the HA backup server, port 80 (Let's Encrypt checks) and replies to calls and connections the switch makes itself. Blocking more is applied for 3 minutes first and undone automatically unless you confirm it, like the lockdown, and you can't block the country you're connecting from unless your address is whitelisted. The page shows which country your address is registered in and how many packets the country rules have dropped. The country data comes from the five regional internet registries (ARIN, RIPE NCC, APNIC, LACNIC, AFRINIC), with no account or licence key needed: click *Download* once, and it updates every week while countries are in use.
+
 ## v2.2.2 (2026-12-05)
 
 ### Changed
