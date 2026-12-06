@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Server settings (admin only): the pages under the top menu's Settings item, as tabs of one card. */
 import { Link } from '@inertiajs/vue3';
-import { BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
+import { BellRing, BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
 import { computed } from 'vue';
 import { useAccess } from '@/composables/useAccess';
 import type { AdminArea } from '@/composables/useAccess';
@@ -9,6 +9,7 @@ import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import { toUrl } from '@/lib/utils';
 import { index as adminUsers } from '@/routes/admin-users';
 import { index as aiKeys } from '@/routes/ai-keys';
+import { index as alertChannels } from '@/routes/alert-channels';
 import { index as logs } from '@/routes/logs';
 import { index as apiTokens } from '@/routes/api-tokens';
 import { index as auditLog } from '@/routes/audit';
@@ -32,6 +33,7 @@ const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof 
     { title: 'Call captures', href: editCaptures(), icon: FileAudio, area: 'settings' },
     { title: 'Client defaults', href: editClientDefaults(), icon: UserCog, area: 'settings' },
     { title: 'Email (SMTP)', href: editEmail(), icon: Mail, area: 'settings' },
+    { title: 'Alert channels', href: alertChannels(), icon: BellRing, area: 'settings' },
     { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
     { title: 'Backups', href: editBackups(), icon: DatabaseBackup, area: 'settings' },
     { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },

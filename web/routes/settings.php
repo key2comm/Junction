@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Settings\AdminUserController;
 use App\Http\Controllers\Settings\AiKeyController;
+use App\Http\Controllers\Settings\AlertChannelController;
 use App\Http\Controllers\Settings\ApiTokenController;
 use App\Http\Controllers\Settings\AuditLogController;
 use App\Http\Controllers\Settings\BackupController;
@@ -56,6 +57,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('settings/api-keys/{provider}', [AiKeyController::class, 'update'])->middleware(RequirePassword::class)->name('ai-keys.update');
         Route::post('settings/api-keys/{provider}/test', [AiKeyController::class, 'test'])->middleware('throttle:6,1')->name('ai-keys.test');
         Route::delete('settings/api-keys/{provider}', [AiKeyController::class, 'destroy'])->middleware(RequirePassword::class)->name('ai-keys.destroy');
+    });
+    // Alert channels (Slack, Teams, webhooks). Their addresses are secrets: changing them requires a recent password confirmation.
+    Route::middleware('admin')->group(function () {
+        Route::get('settings/alert-channels', [AlertChannelController::class, 'index'])->name('alert-channels.index');
+        Route::post('settings/alert-channels', [AlertChannelController::class, 'store'])->middleware(RequirePassword::class)->name('alert-channels.store');
+        Route::put('settings/alert-channels/{alertChannel}', [AlertChannelController::class, 'update'])->middleware(RequirePassword::class)->name('alert-channels.update');
+        Route::post('settings/alert-channels/{alertChannel}/test', [AlertChannelController::class, 'sendTest'])->middleware('throttle:6,1')->name('alert-channels.test');
+        Route::delete('settings/alert-channels/{alertChannel}', [AlertChannelController::class, 'destroy'])->middleware(RequirePassword::class)->name('alert-channels.destroy');
     });
     // Logs: search the SIP capture and FreeSWITCH's log (on the queue: php-fpm doesn't read them).
     Route::get('settings/logs', [LogController::class, 'index'])->middleware('admin')->name('logs.index');

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Alerts in Slack, Microsoft Teams or your own system.** The new **Settings → Alert channels** page posts each new alert to a Slack channel, a Teams channel (through a Teams *Workflows* webhook) or any web address, as well as emailing it. For each channel you choose all alerts or critical ones only, and whether to post again when an alert is resolved. Saving a channel, or *Send a test*, posts a test message, and the page shows whether the last message got through. Webhook requests are JSON, signed with an HMAC-SHA256 signature (`X-Junction-Signature`) so your system can check they came from your switch. Webhook addresses are stored encrypted and never shown again. The Alerts page links to the new settings page.
+
 ## v2.2.2 (2026-12-05)
 
 ### Changed
