@@ -3,6 +3,9 @@
     <param name="log-level" value="0"/>
     <param name="auto-restart" value="false"/>
     <param name="debug-presence" value="0"/>
+    <!-- STIR/SHAKEN signing key, certificate URL and trusted roots (Settings → STIR/SHAKEN),
+         written by the app when it's turned on. mod_sofia reads them when FreeSWITCH starts. -->
+    <X-PRE-PROCESS cmd="include" data="../stir_shaken/*.xml"/>
   </global_settings>
 
   <profiles>

@@ -174,6 +174,21 @@ class CallFlowTest extends TestCase
         $this->assertSame(0, $cdr->attempts);
     }
 
+    public function test_stir_shaken_results_are_recorded(): void
+    {
+        $this->postCdr($this->xml($signed = (string) Str::uuid(), [
+            'softswitch_stir_attest' => 'B', 'softswitch_stir_verstat' => 'TN-Validation-Passed-A',
+        ]))->assertOk();
+        $this->postCdr($this->xml($bogus = (string) Str::uuid(), [
+            'softswitch_stir_attest' => 'Z', 'softswitch_stir_verstat' => '<script>',
+        ]))->assertOk();
+
+        $cdr = Cdr::query()->where('uuid', $signed)->sole();
+        $this->assertSame(['B', 'TN-Validation-Passed-A'], [$cdr->stir_attest, $cdr->stir_verstat]);
+        $cdr = Cdr::query()->where('uuid', $bogus)->sole();
+        $this->assertSame([null, null], [$cdr->stir_attest, $cdr->stir_verstat]);
+    }
+
     public function test_pbx_calls_keep_their_direction_and_callee_legs_are_not_cdrs(): void
     {
         $this->postCdr($this->xml($out = (string) Str::uuid(), ['softswitch_direction' => 'pbx_out']))->assertOk();

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Admin;
 use App\Enums\AccountStatus;
 use App\Enums\BillingType;
 use App\Models\Account;
+use App\Services\StirShaken;
 use App\Support\Currencies;
 use App\Support\DialCountries;
 use App\Support\TaxRegions;
@@ -86,6 +87,9 @@ class AccountRequest extends FormRequest
             'dialing_scope' => ['sometimes', 'required', Rule::in(['nanp', 'international', 'countries'])],
             'dialing_countries' => ['sometimes', 'array', 'max:300'],
             'dialing_countries.*' => ['string', 'distinct', Rule::in(array_column(DialCountries::selectable(), 'code'))],
+            // STIR/SHAKEN (customers; Settings → STIR/SHAKEN): sign their calls at A/B/C (null: don't), verify theirs.
+            'stir_attest' => ['sometimes', 'nullable', Rule::in(StirShaken::ATTESTATIONS)],
+            'stir_verify' => ['sometimes', 'required', Rule::in(StirShaken::VERIFY)],
         ];
     }
 

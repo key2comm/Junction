@@ -64,7 +64,12 @@ return [
         'cdr_error_dir' => env('SOFTSWITCH_FS_CDR_ERROR_DIR', '/usr/local/freeswitch/var/log/freeswitch/xml_cdr'),
         // Settings → Logs reads it (the app user is in the freeswitch group).
         'log_file' => env('SOFTSWITCH_FS_LOG_FILE', '/usr/local/freeswitch/var/log/freeswitch/freeswitch.log'),
+        // STIR/SHAKEN key, certificate URL and trusted roots, written by App\Services\StirShaken.
+        'stir_dir' => env('SOFTSWITCH_FS_STIR_DIR', '/usr/local/freeswitch/etc/freeswitch/stir_shaken'),
     ],
+
+    // Whether FreeSWITCH was built with libstirshaken (installer step 50; Settings → STIR/SHAKEN).
+    'stir_shaken' => (bool) env('SOFTSWITCH_STIR_SHAKEN', false),
 
     // Extra carrier IPs from the installer config, always allowed through the firewall.
     'static_carrier_ips' => env('SOFTSWITCH_STATIC_CARRIER_IPS', ''),

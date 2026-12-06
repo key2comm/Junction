@@ -24,6 +24,7 @@ class Router
         'insufficient_funds' => 'Not enough funds for the minimum billable duration.',
         'no_route' => 'No enabled trunk with a gateway and a buy rate is routed for this destination.',
         'negative_margin' => 'Every routed carrier costs more than the sell rate.',
+        'stir_failed' => "The caller's STIR/SHAKEN signature failed verification (438).",
     ];
 
     /**

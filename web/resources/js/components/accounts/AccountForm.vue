@@ -23,6 +23,8 @@ export type AccountFormOptions = {
     countries: DialCountry[];
     billingProfiles: { id: number; name: string }[];
     taxRegions: { country: string; regions: { code: string; name: string }[] }[];
+    /** Settings → STIR/SHAKEN while it's on (null: off, the fields are hidden). */
+    stir: { signing: boolean; verifying: boolean } | null;
 };
 
 export type AccountFormValues = {
@@ -47,6 +49,8 @@ export type AccountFormValues = {
     tax_region: string | null;
     dialing_scope: DialingScope;
     dialing_countries: string[];
+    stir_attest: 'A' | 'B' | 'C' | null;
+    stir_verify: 'off' | 'record' | 'reject';
     // Carriers
     carrier_rate_deck_id: number | null;
     max_inbound: number | null;
@@ -240,6 +244,37 @@ const isNew = !props.account || !('id' in props.account);
             </div>
 
             <DialingRules :countries="options.countries" :scope="v.dialing_scope" :selected="v.dialing_countries" :errors="errors" />
+
+            <template v-if="options.stir">
+                <div class="ss-grid gap-2">
+                    <Label for="stir_attest">STIR/SHAKEN signing</Label>
+                    <select id="stir_attest" name="stir_attest" :class="select">
+                        <option value="" :selected="!v.stir_attest">Don't sign</option>
+                        <option value="A" :selected="v.stir_attest === 'A'">A: full (we know the customer and they may use the number)</option>
+                        <option value="B" :selected="v.stir_attest === 'B'">B: partial (we know the customer, not the number)</option>
+                        <option value="C" :selected="v.stir_attest === 'C'">C: gateway (we only know where the call came from)</option>
+                    </select>
+                    <p class="small text-secondary mb-0">
+                        Signs their calls to carriers with your certificate. Calls they send already signed are passed on unchanged.
+                        <span v-if="!options.stir.signing" class="text-warning">No certificate is set up yet (Settings → STIR/SHAKEN).</span>
+                    </p>
+                    <InputError :message="errors.stir_attest" />
+                </div>
+
+                <div class="ss-grid gap-2">
+                    <Label for="stir_verify">STIR/SHAKEN verification</Label>
+                    <select id="stir_verify" name="stir_verify" :class="select">
+                        <option value="off" :selected="(v.stir_verify ?? 'off') === 'off'">Off</option>
+                        <option value="record" :selected="v.stir_verify === 'record'">Check and record the result</option>
+                        <option value="reject" :selected="v.stir_verify === 'reject'">Check, and refuse bad signatures (438)</option>
+                    </select>
+                    <p class="small text-secondary mb-0">
+                        Checks the Identity header on calls they send; the result is shown on the call record. Unsigned calls are let through.
+                        <span v-if="!options.stir.verifying" class="text-warning">No trusted roots are set up yet (Settings → STIR/SHAKEN).</span>
+                    </p>
+                    <InputError :message="errors.stir_verify" />
+                </div>
+            </template>
         </section>
 
         <section v-if="role === 'carrier'" class="ss-grid gap-4 ss-cols-sm-2">

@@ -5,7 +5,7 @@ pkg_install gcc gcc-c++ make autoconf automake libtool pkgconf-pkg-config \
 	diffutils patch which file \
 	libtiff-devel libjpeg-turbo-devel sqlite-devel libcurl-devel pcre2-devel \
 	speex-devel speexdsp-devel ldns-devel libedit-devel openssl-devel \
-	lua-devel libsndfile-devel opus-devel libuuid-devel 'pkgconfig(zlib)' libpq-devel
+	lua-devel libsndfile-devel opus-devel libuuid-devel 'pkgconfig(zlib)' libpq-devel 	cmake jansson-devel
 
 export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:/usr/local/lib64/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 printf '/usr/local/lib\n/usr/local/lib64\n' > /etc/ld.so.conf.d/softswitch.conf
@@ -26,10 +26,14 @@ fi
 
 install -d "$SS_BUILD_DIR"
 
-# fetch REPO REF DIR - shallow clone/checkout a tag.
+# fetch REPO REF DIR - shallow clone/checkout a tag (or a full commit id).
 fetch() {
 	local repo="$1" ref="$2" dir="$SS_BUILD_DIR/$3"
-	if [ -d "$dir/.git" ]; then
+	if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+		[ -d "$dir/.git" ] || git init -q "$dir"
+		git -C "$dir" fetch -q --depth 1 "https://github.com/$repo.git" "$ref"
+		git -C "$dir" checkout -q -f FETCH_HEAD
+	elif [ -d "$dir/.git" ]; then
 		git -C "$dir" fetch -q --depth 1 origin tag "$ref"
 		git -C "$dir" checkout -q -f "$ref"
 	else
@@ -49,11 +53,15 @@ build_lib() {
 	fetch "$repo" "$ref" "$name"
 	(
 		cd "$SS_BUILD_DIR/$name"
-		if [ -x ./bootstrap.sh ]; then ./bootstrap.sh; else ./autogen.sh; fi
-		./configure --prefix=/usr/local --disable-static
+		if [ -f CMakeLists.txt ] && [ ! -f configure.ac ]; then
+			cmake . -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_BUILD_TYPE=Release
+		else
+			if [ -x ./bootstrap.sh ]; then ./bootstrap.sh; elif [ -x ./autogen.sh ]; then ./autogen.sh; else autoreconf -fi; fi
+			./configure --prefix=/usr/local --disable-static
+		fi
 		make -j"$jobs"
 		make install
-	) > "$SS_BUILD_DIR/$name.log" 2>&1 || die "$name build failed; see $SS_BUILD_DIR/$name.log"
+	) > "$SS_BUILD_DIR/$name.log" 2>&1 || { [ -n "${optional:-}" ] && return 1; die "$name build failed; see $SS_BUILD_DIR/$name.log"; }
 	ldconfig
 	mark_built "$name" "$ref"
 }
@@ -61,7 +69,18 @@ build_lib() {
 build_lib spandsp   freeswitch/spandsp   "$SS_SPANDSP_REF"
 build_lib sofia-sip freeswitch/sofia-sip "$SS_SOFIA_SIP_REF"
 
-fs_ref="$SS_FREESWITCH_REF+$(sha1sum "$SS_ROOT/deploy/freeswitch/modules.conf" | cut -c1-12)"
+# STIR/SHAKEN is optional: if its libraries don't build, FreeSWITCH is built
+# without it (mod_sofia then can't sign or verify calls) and the admin UI says so.
+stir="none"
+if [ "$SS_STIR_SHAKEN" = yes ]; then
+	if optional=1 build_lib libks signalwire/libks "$SS_LIBKS_REF" 		&& optional=1 build_lib libjwt benmcollins/libjwt "$SS_LIBJWT_REF" 		&& optional=1 build_lib libstirshaken signalwire/libstirshaken "$SS_STIRSHAKEN_REF"; then
+		stir="${SS_STIRSHAKEN_REF:0:12}"
+	else
+		warn "STIR/SHAKEN libraries failed to build (logs in $SS_BUILD_DIR); FreeSWITCH is built without STIR/SHAKEN"
+	fi
+fi
+
+fs_ref="$SS_FREESWITCH_REF+$(sha1sum "$SS_ROOT/deploy/freeswitch/modules.conf" | cut -c1-12)+stir-$stir"
 if built freeswitch "$fs_ref"; then
 	info "FreeSWITCH $SS_FREESWITCH_REF already installed"
 else
@@ -78,6 +97,7 @@ else
 	) > "$SS_BUILD_DIR/freeswitch.log" 2>&1 || die "FreeSWITCH build failed; see $SS_BUILD_DIR/freeswitch.log"
 	mark_built freeswitch "$fs_ref"
 fi
+
 
 getent group freeswitch >/dev/null || groupadd --system freeswitch
 getent passwd freeswitch >/dev/null || useradd --system -g freeswitch -d "$SS_FS_PREFIX" -s /sbin/nologin freeswitch

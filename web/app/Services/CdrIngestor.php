@@ -112,6 +112,9 @@ class CdrIngestor
                 'pdd_ms' => $this->pdd($var('start_uepoch'), $var('progress_media_uepoch'), $var('progress_uepoch'), $var('answer_uepoch')),
                 'sip_code' => $int($var('softswitch_sip_code')) ?? $int($var('sip_term_status')) ?? ($answered ? 200 : null),
                 'hangup_cause' => $var('softswitch_reject_reason') ?? $var('hangup_cause'),
+                // STIR/SHAKEN (stir.lua): what the call was signed with, and the caller's verification result.
+                'stir_attest' => in_array($a = $var('softswitch_stir_attest'), ['A', 'B', 'C', 'passthrough'], true) ? $a : null,
+                'stir_verstat' => ($v = $var('softswitch_stir_verstat')) && preg_match('/^[A-Za-z-]{1,40}$/', $v) ? $v : null,
                 'attempts' => count($attempts),
                 'sell_prefix' => $sellRate?->prefix,
                 'sell_destination' => $sellRate?->destination,
