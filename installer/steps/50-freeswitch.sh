@@ -45,7 +45,8 @@ fetch() {
 built() { [ "$(cat "$SS_BUILD_DIR/$1/.softswitch-built" 2>/dev/null)" = "$2" ]; }
 mark_built() { echo "$2" > "$SS_BUILD_DIR/$1/.softswitch-built"; }
 
-# build_lib NAME REPO REF - autotools build into /usr/local.
+# build_lib NAME REPO REF - autotools or CMake build into /usr/local.
+# Optional: cflags=... (extra compiler flags), optional=1 (return 1 instead of dying).
 build_lib() {
 	local name="$1" repo="$2" ref="$3"
 	if built "$name" "$ref"; then info "$name $ref already installed"; return; fi
@@ -54,10 +55,10 @@ build_lib() {
 	(
 		cd "$SS_BUILD_DIR/$name"
 		if [ -f CMakeLists.txt ] && [ ! -f configure.ac ]; then
-			cmake . -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_BUILD_TYPE=Release
+			cmake . -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="${cflags:-}"
 		else
 			if [ -x ./bootstrap.sh ]; then ./bootstrap.sh; elif [ -x ./autogen.sh ]; then ./autogen.sh; else autoreconf -fi; fi
-			./configure --prefix=/usr/local --disable-static
+			CFLAGS="${CFLAGS:--O2 -g} ${cflags:-}" ./configure --prefix=/usr/local --disable-static
 		fi
 		make -j"$jobs"
 		make install
