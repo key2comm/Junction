@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Services\AlertEngine;
+use App\Services\AlertNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -78,6 +79,7 @@ class AlertController extends Controller
     {
         if ($alert->status !== 'resolved') {
             $alert->update(['status' => 'resolved', 'resolved_at' => now(), 'acknowledged_by' => $alert->acknowledged_by ?? $request->user()->id]);
+            AlertNotifier::dispatch($alert, 'resolved', fromWeb: true);
         }
 
         return back();

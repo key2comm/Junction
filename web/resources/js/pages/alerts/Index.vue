@@ -5,11 +5,15 @@ import Heading from '@/components/Heading.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAccess } from '@/composables/useAccess';
 import { dateTime } from '@/lib/format';
 import { show as showAccount } from '@/routes/accounts';
+import { index as alertChannels } from '@/routes/alert-channels';
 import { index } from '@/routes/alerts';
 import { index as cdrIndex } from '@/routes/cdrs';
 import { show as showTrunk } from '@/routes/trunks';
+
+const canSettings = useAccess().can('settings');
 
 type AlertRow = {
     id: number;
@@ -117,6 +121,10 @@ const paramLabel: Record<string, string> = {
                 title="Rules"
                 description="Thresholds for each check. Fraud rules can suspend the customer automatically (calls are refused until you reactivate the account)."
             />
+            <p v-if="canSettings" class="small text-secondary mb-0">
+                New alerts are emailed to the admin address. To post them to Slack, Teams or a webhook too, see
+                <Link :href="alertChannels()" class="fw-medium">Settings → Alert channels</Link>.
+            </p>
             <Form
                 v-for="r in rules"
                 :key="r.type"
