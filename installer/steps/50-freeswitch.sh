@@ -76,10 +76,18 @@ build_lib sofia-sip freeswitch/sofia-sip "$SS_SOFIA_SIP_REF"
 stir="none"
 if [ "$SS_STIR_SHAKEN" = yes ]; then
 	# libks relies on <openssl/ssl.h> including <openssl/err.h>, which OpenSSL 3.5 (EL10) no longer does;
-	# libstirshaken builds with -Werror and uses functions OpenSSL 3 deprecated.
+	# libstirshaken builds with -Werror, uses functions OpenSSL 3 deprecated, and calls
+	# ENGINE_cleanup(), a no-op that EL10's OpenSSL (built without engines) no longer has.
+	install -d "$SS_BUILD_DIR/compat"
+	cat > "$SS_BUILD_DIR/compat/stirshaken-compat.h" <<-'EOF'
+		#include <openssl/engine.h>
+		#ifndef ENGINE_cleanup
+		#define ENGINE_cleanup() do {} while (0)
+		#endif
+	EOF
 	if optional=1 cflags="-include openssl/err.h" build_lib libks signalwire/libks "$SS_LIBKS_REF" \
 		&& optional=1 build_lib libjwt benmcollins/libjwt "$SS_LIBJWT_REF" \
-		&& optional=1 cflags="-Wno-error" build_lib libstirshaken signalwire/libstirshaken "$SS_STIRSHAKEN_REF"; then
+		&& optional=1 cflags="-Wno-error -include $SS_BUILD_DIR/compat/stirshaken-compat.h" build_lib libstirshaken signalwire/libstirshaken "$SS_STIRSHAKEN_REF"; then
 		stir="${SS_STIRSHAKEN_REF:0:12}"
 	else
 		warn "STIR/SHAKEN libraries failed to build (logs in $SS_BUILD_DIR); FreeSWITCH is built without STIR/SHAKEN"
