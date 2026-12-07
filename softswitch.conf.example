@@ -62,6 +62,14 @@ SS_HA_ROLE=""            # "" (single server) | primary | standby
 SS_HA_PEER=""            # the other server's IPv4 address
 SS_HA_PASSWORD=""        # backup only
 
+# Media nodes (optional): more FreeSWITCH servers behind this server's Kamailio,
+# to carry more calls. On the main server list them (their private IPs when
+# they share a private network); the install then writes
+# /etc/softswitch/join-media-node.conf. A media node needs only that file,
+# copied to it as /etc/softswitch/media-node.conf (nothing to set here).
+SS_MEDIA_NODES=""        # IPv4 addresses, separated by spaces
+SS_PRIVATE_IP=""         # this server's address the nodes reach (default: the one routed towards them)
+
 # PostgreSQL (local). The password is generated into /etc/softswitch/secrets.
 SS_DB_NAME=softswitch
 SS_DB_USER=softswitch

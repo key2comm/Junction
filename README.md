@@ -18,6 +18,7 @@ Junction is an open Class 4 (wholesale carrier) switch. It routes VoIP traffic b
 - **Customer portal**: customers see their balance, calls, invoices, rates and API tokens. They never see your carriers or costs.
 - **REST API**: bearer tokens, customer-scoped tokens, and an OpenAPI 3.1 spec.
 - **High availability**: a live backup server kept in sync with the main one, made the main server with one click.
+- **Media nodes**: add FreeSWITCH servers behind the main server's Kamailio to carry more calls. Carriers keep talking to one address.
 - **Admin users**: invite people by email with an access level: Owner, Admin, Operations (NOC), Billing or Read-only.
 - **Security**: Let's Encrypt SSL, a firewall manager with automatic rollback and country blocking, fail2ban, and SELinux left in enforcing mode.
 
@@ -106,6 +107,29 @@ The main server's dashboard shows whether the backup is in sync. If the backup d
 
 Calls in progress on the failed server are lost; new calls work once the DNS change takes effect. Run `sudo softswitch-ha status` on either server to see where it stands.
 
+## Media nodes
+
+How many calls one server carries depends on its size (FreeSWITCH relays every call's audio). To carry more, add **media nodes**: extra servers that run FreeSWITCH only. Carriers still talk only to the main server (Kamailio, on the carrier port), which spreads their calls over its own FreeSWITCH and the media nodes. Calls stop going to a node that doesn't answer. Routing, limits, billing and call records stay on the main server, so the admin UI works as before and lists every node's calls under Live calls.
+
+Each node handles a call's media (RTP) itself, so carriers send audio to the node's own public IP. Most carriers accept media from any address; check with those that don't.
+
+Calls to your DIDs, and the self-test, stay on the main server: the PBX features (extensions, IVRs, voicemail) are only there.
+
+### Add a media node
+
+Use a server like the main one (Rocky or AlmaLinux 9/10), ideally on the same private network.
+
+1. **On the main server**, add the node's IP (its private IP if they share a private network) to `/etc/softswitch/softswitch.conf`, then run `sudo ./install.sh`:
+
+   ```sh
+   SS_MEDIA_NODES="<the node's IP>"       # several: separated by spaces
+   ```
+
+   This lets the node reach the database, the call record endpoint and Kamailio, and writes `/etc/softswitch/join-media-node.conf`.
+2. **On the media node**, copy that file to `/etc/softswitch/media-node.conf` (it holds secrets: `chmod 600`), then get Junction and run `sudo ./install.sh`. It installs FreeSWITCH only, pointed at the main server.
+
+Settings → System health shows each node, and **Media node down** alerts you when one stops answering. Vendor gateways reach a node within 15 seconds of a change. A node signs calls with STIR/SHAKEN too, but only picks up a new certificate after `sudo systemctl restart freeswitch` on it.
+
 ## When something goes wrong
 
 [docs/RUNBOOKS.md](docs/RUNBOOKS.md) has step-by-step fixes for:
@@ -191,6 +215,7 @@ curl -H "Authorization: Bearer $TOKEN" https://switch.example.com/api/v1/cdrs/su
 ## Known limitations
 
 - High availability is one main server plus one backup, with manual failover. Calls in progress are lost on a failover, and moving traffic needs a DNS change.
+- Media nodes depend on the main server: if it fails, so do they. After promoting a backup, set its `SS_MEDIA_NODES` and give each node the backup's join file.
 - Call captures cover SIP on ports 5060 and 5080 only. TLS (5061) and WebRTC (WSS) signalling is encrypted, so it can't be captured.
 - The web phone needs UDP ports 16384–32768 open to the browser.
 

@@ -15,6 +15,12 @@
   - The self-test has two new scenarios: a second call over a channel limit, and a call too soon for a CPS limit, are both refused.
   - Restarting Kamailio forgets the channel counts of calls already up (until they end, FreeSWITCH's own count still applies on each server).
 
+- **Media nodes: more FreeSWITCH servers behind Kamailio.** List them in `SS_MEDIA_NODES` on the main server, and install each one from the join file the main server writes (README, "Media nodes"). A media node runs FreeSWITCH only. Carriers keep talking to the main server, whose Kamailio spreads their calls over every node and stops using a node that doesn't answer (a call it doesn't take within 5 seconds goes to another). Routing, limits, billing and call records stay on the main server.
+  - Calls to your DIDs, and the self-test, stay on the main server, where the PBX features are.
+  - Vendor gateways reach the nodes within 15 seconds of a change (only the main server registers with vendors). STIR/SHAKEN works on nodes too; a new certificate needs a FreeSWITCH restart there.
+  - Live calls lists every node's calls (with the node they're on) and can hang them up. Settings → System health checks each node, with a new alert rule, *Media node down* (on by default, after 2 minutes). The metrics include each node.
+  - Nothing changes on a server without media nodes.
+
 ### Fixed
 - A fresh database (e.g. for the test suite) could fail to migrate, because one function's columns had changed in a later update.
   - The update installs Kamailio 6.1 from the Kamailio project's official, signed packages and **restarts FreeSWITCH once** (its carrier profile moves to loopback), which drops calls in progress: update in a quiet window. PBX phones are not affected and keep registering to FreeSWITCH on 5060. To keep carriers talking to FreeSWITCH directly, set `SS_KAMAILIO=no` in `/etc/softswitch/softswitch.conf` before updating.
