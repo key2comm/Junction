@@ -75,7 +75,10 @@ class LiveCalls
                 if ($name === FreeswitchNodes::MAIN) {
                     throw $e;
                 }
-                Log::warning('Live calls: media node not answering', ['node' => $name, 'error' => $e->getMessage()]);
+                // (Once in a while: System health alerts about it.)
+                if (Cache::add("softswitch.live.node-warned.{$name}", true, now()->addMinutes(5))) {
+                    Log::warning('Live calls: media node not answering', ['node' => $name, 'error' => $e->getMessage()]);
+                }
 
                 continue;
             }
