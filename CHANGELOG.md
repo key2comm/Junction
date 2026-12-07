@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.4.0 (2026-12-06)
 
 ### Added
 - **STIR/SHAKEN, optional** (Settings → STIR/SHAKEN). Off by default, and the switch works exactly as before while it's off: Identity headers your customers send still go to your carriers unchanged. When it's on:
