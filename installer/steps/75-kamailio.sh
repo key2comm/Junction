@@ -61,6 +61,9 @@ if [ ! -s /etc/kamailio/tls/edge.pem ]; then
 fi
 
 # --- Configuration: checked before it replaces the running one.
+# A dialog whose end Kamailio never saw stops counting against the limits
+# after the longest call allowed (plus 10 minutes).
+export SS_EDGE_DIALOG_TIMEOUT="$(( ${SS_MAX_CALL_DURATION:-14400} + 600 ))"
 files="kamailio.cfg tls.cfg dispatcher.list"
 staged="$(mktemp -d)"
 for f in $files; do

@@ -201,6 +201,11 @@ runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" <<-SQL
 	GRANT EXECUTE ON FUNCTION softswitch_gateway_options(bigint[]) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_stir(bigint) TO "$SS_FS_DB_USER";
 SQL
+# Kamailio's role (step 75, the SIP edge): only the limits it counts for each call.
+if [ -n "$(runuser -u postgres -- psql -qAtX -c "SELECT 1 FROM pg_roles WHERE rolname = '$SS_KAM_DB_USER'")" ]; then
+	runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" \
+		-c "GRANT EXECUTE ON FUNCTION softswitch_edge_limits(inet, text, text, text) TO \"$SS_KAM_DB_USER\""
+fi
 optimize_app
 
 # --- First admin login (only if there are no users yet).

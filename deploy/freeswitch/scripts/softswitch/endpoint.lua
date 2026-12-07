@@ -53,8 +53,14 @@ local function dial_string(u, ep, number)
   for host in (ep.hosts or ""):gmatch("[^,]+") do
     if host:match("^[%w%.%-:]+$") then
       if host:find(":") then host = "[" .. host .. "]" end -- IPv6
-      local from = util.edge_from_domain() -- behind Kamailio: our public address as the From host
-      table.insert(legs, "[" .. u.leg_call_id() .. (from and ("," .. from) or "") .. "]sofia/carrier/" .. number .. "@" .. host .. ":" .. port .. transport)
+      -- Behind Kamailio: our public address as the From host, and the device's
+      -- inbound and total limits for Kamailio to count across nodes.
+      local extra = ""
+      for _, v in ipairs({ util.edge_from_domain() or false,
+          util.edge_count({ { "endpoint_in:" .. ep.id, ep.max_inbound }, { "endpoint:" .. ep.id, ep.max_total } }) or false }) do
+        if v then extra = extra .. "," .. v end
+      end
+      table.insert(legs, "[" .. u.leg_call_id() .. extra .. "]sofia/carrier/" .. number .. "@" .. host .. ":" .. port .. transport)
     end
   end
   return table.concat(legs, "|")
@@ -96,6 +102,8 @@ local function ring(session, u, ep, number)
   session:setVariable("continue_on_fail", "true")
   session:setVariable("hangup_after_bridge", "false")
   session:setVariable("call_timeout", tostring(seconds))
+  u.setvar("sip_invite_failure_status", nil)
+  u.setvar("sip_invite_failure_phrase", nil)
   -- softswitch_pbx_leg: the delivery leg is not a CDR of its own.
   session:execute("bridge", "{softswitch_pbx_leg=true,leg_timeout=" .. seconds .. ",absolute_codec_string='" .. codecs .. "'}" .. dial)
 
@@ -103,6 +111,11 @@ local function ring(session, u, ep, number)
   local cause = u.var("last_bridge_hangup_cause") or u.var("originate_failed_cause") or disposition
   local code = tonumber((u.var("last_bridge_proto_specific_hangup_cause") or ""):match("sip:(%d+)"))
   if disposition == "SUCCESS" or (tonumber(u.var("answer_epoch")) or 0) > 0 then return "answered" end
+  -- Full according to Kamailio (its calls on all nodes): like a full device here, "busy".
+  if util.edge_limited(u.var) then
+    u.log("NOTICE", "PBX/Device " .. ep.id .. " at its call limit (counted by Kamailio)")
+    return "busy"
+  end
   if cause == "USER_BUSY" or code == 486 or code == 600 then return "busy" end
   if NO_ANSWER[cause] or code == 408 or code == 480 then return "no_answer" end
   return "failed", cause
