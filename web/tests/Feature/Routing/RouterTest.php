@@ -399,6 +399,7 @@ class RouterTest extends TestCase
         $refused = $call();
         $this->assertSame(['reject', 'intl_call_cap'], [$refused['status'], $refused['reason']]);
         $this->assertSame(2, DB::table('intl_cap_calls')->count(), 'refused calls are not counted');
+        $this->assertSame(2, $this->customer->fresh()->intlCapUsage()['calls'], 'shown on the account page');
 
         // Canada/USA calls are neither counted nor capped.
         $this->assertSame('ok', $call('12125550100')['status']);

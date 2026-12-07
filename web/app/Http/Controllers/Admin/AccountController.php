@@ -144,6 +144,7 @@ class AccountController extends Controller
                 'billing_type' => $account->billing_type->value,
                 'available' => $account->availableFunds(),
                 'available_now' => $account->availableFundsNow(),
+                'intl_cap_usage' => $account->intlCapUsage(),
                 'low_balance_threshold' => $account->low_balance_threshold,
                 'low_balance_alerted_at' => $account->low_balance_alerted_at,
                 'sell_rate_deck' => $account->sellRateDeck?->only(['id', 'name']),

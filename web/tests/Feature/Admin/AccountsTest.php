@@ -130,7 +130,8 @@ class AccountsTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->assertSame([20, '50.0000'], [$account->fresh()->intl_max_calls_hour, $account->fresh()->intl_max_spend_hour]);
         $this->actingAs($this->admin)->get(route('accounts.show', $account))
-            ->assertInertia(fn (Assert $page) => $page->where('account.intl_max_calls_hour', 20));
+            ->assertInertia(fn (Assert $page) => $page->where('account.intl_max_calls_hour', 20)
+                ->where('account.intl_cap_usage', ['calls' => 0, 'spent' => '0.0000']));
         $this->actingAs($this->admin)
             ->put(route('accounts.update', $account), $this->validAccount(['dialing_scope' => 'international',
                 'intl_max_calls_hour' => '', 'intl_max_spend_hour' => '-1']))

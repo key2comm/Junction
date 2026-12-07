@@ -25,15 +25,16 @@ class ClientDefaultsTest extends TestCase
             ->assertInertia(fn (Assert $p) => $p->component('settings/ClientDefaults')->where('defaults.currency', 'CAD')->where('defaults.sell_rate_deck_id', null));
 
         $form = ['status' => 'active', 'currency' => 'USD', 'billing_type' => 'postpaid', 'credit_limit' => '250', 'low_balance_threshold' => '20',
-            'timezone' => 'America/Toronto', 'sell_rate_deck_id' => $tariff->id, 'routing_plan_id' => $plan->id, 'max_channels' => '30', 'max_cps' => '5'];
+            'timezone' => 'America/Toronto', 'sell_rate_deck_id' => $tariff->id, 'routing_plan_id' => $plan->id, 'max_channels' => '30', 'max_cps' => '5',
+            'intl_max_calls_hour' => '20', 'intl_max_spend_hour' => '50'];
         $this->actingAs($admin)->put(route('client-defaults.update'), [...$form, 'sell_rate_deck_id' => $carrierRates->id])->assertSessionHasErrors('sell_rate_deck_id');
         $this->actingAs($admin)->put(route('client-defaults.update'), $form)->assertSessionHasNoErrors()->assertRedirect(route('client-defaults.edit'));
 
-        $this->assertSame([...$form, 'sell_rate_deck_id' => $tariff->id, 'routing_plan_id' => $plan->id, 'max_channels' => 30, 'billing_profile_id' => null, 'tax_region' => null], ClientDefaults::get());
+        $this->assertSame([...$form, 'sell_rate_deck_id' => $tariff->id, 'routing_plan_id' => $plan->id, 'max_channels' => 30, 'intl_max_calls_hour' => 20, 'billing_profile_id' => null, 'tax_region' => null], ClientDefaults::get());
 
         $this->actingAs($admin)->get(route('accounts.create'))->assertInertia(fn (Assert $p) => $p
             ->where('defaults.sell_rate_deck_id', $tariff->id)->where('defaults.routing_plan_id', $plan->id)
-            ->where('defaults.max_channels', 30)->where('defaults.billing_type', 'postpaid')->where('defaults.currency', 'USD'));
+            ->where('defaults.max_channels', 30)->where('defaults.intl_max_calls_hour', 20)->where('defaults.intl_max_spend_hour', '50')->where('defaults.billing_type', 'postpaid')->where('defaults.currency', 'USD'));
         // Carriers don't use client defaults.
         $this->actingAs($admin)->get(route('carriers.create'))->assertInertia(fn (Assert $p) => $p->where('defaults', null));
 

@@ -22,6 +22,8 @@ type Defaults = {
     routing_plan_id: number | null;
     max_channels: number | null;
     max_cps: string | null;
+    intl_max_calls_hour: number | null;
+    intl_max_spend_hour: string | null;
     billing_profile_id: number | null;
     tax_region: string | null;
 };
@@ -97,6 +99,26 @@ const tariffCurrency = computed(() => props.options.rateDecks.find((d) => d.id =
                 <Label for="max_cps">Max calls per second</Label>
                 <Input id="max_cps" name="max_cps" type="number" step="0.1" min="0.1" :default-value="defaults.max_cps ?? ''" placeholder="Unlimited" />
                 <InputError :message="errors.max_cps" />
+            </div>
+
+            <div class="ss-span-sm-2">
+                <h3 class="fw-semibold mb-1">International fraud cap</h3>
+                <p class="small text-secondary mb-0">
+                    Limits calls outside Canada and the USA in any hour; more are refused (403) and a fraud alert opens. Leave empty for no limit.
+                </p>
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="intl_max_calls_hour">International calls per hour</Label>
+                <Input id="intl_max_calls_hour" name="intl_max_calls_hour" type="number" min="0" :default-value="defaults.intl_max_calls_hour ?? ''" placeholder="No limit" />
+                <InputError :message="errors.intl_max_calls_hour" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="intl_max_spend_hour">International spend per hour</Label>
+                <Input id="intl_max_spend_hour" name="intl_max_spend_hour" type="number" step="0.01" min="0" :default-value="defaults.intl_max_spend_hour ?? ''" placeholder="No limit" />
+                <p class="small text-secondary mb-0">In the customer's currency, at their tariff's prices.</p>
+                <InputError :message="errors.intl_max_spend_hour" />
             </div>
         </section>
 
