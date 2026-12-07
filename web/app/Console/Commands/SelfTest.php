@@ -526,6 +526,8 @@ class SelfTest extends Command
         ?string $caller = null, ?string $fromHost = null, ?array $login = null): Cdr
     {
         $before = (int) Cdr::query()->max('id');
+        // Our own Call-ID, so we read this call's CDR and not a late one from the call before.
+        $callId = bin2hex(random_bytes(12)).'@selftest';
         // A SIP login: a PBX phone's, or a device's trunk ([username, password, caller]).
         $login ??= $phone ? [$phone->sip_username, $phone->sip_password, $phone->extension] : null;
         // As a carrier (carrier profile), or with a login (internal profile, digest auth).
@@ -533,6 +535,7 @@ class SelfTest extends Command
         $vars = $login
             ? "origination_caller_id_number={$login[2]},sip_auth_username={$login[0]},sip_auth_password={$login[1]},"
             : 'origination_caller_id_number='.($caller ?? '15550001000').',';
+        $vars .= "sip_outgoing_call_id={$callId},";
         if ($fromHost) {
             // The whole From header (the From domain is what the receiving rule matches).
             $vars .= 'sip_invite_from_uri=<sip:'.($caller ?? '15550001000')."@{$fromHost}>,";
@@ -575,12 +578,17 @@ class SelfTest extends Command
         }
 
         // The CDR arrives a moment after hangup (mod_xml_cdr -> /internal/freeswitch/cdr).
-        $query = fn () => Cdr::query()->where('id', '>', $before)
+        // Matched by Call-ID; calls whose CDR is for another leg (e.g. a PBX phone's) fall back to the newest.
+        $byCallId = fn () => Cdr::query()->where('id', '>', $before)->where('sip_call_id', $callId)->latest('id')->first();
+        $newest = fn () => Cdr::query()->where('id', '>', $before)
             ->when($customer, fn ($q) => $q->where('customer_account_id', $this->f['customer']->id),
                 fn ($q) => $q->whereNull('customer_account_id')->where('callee', $number))
             ->latest('id')->first();
         $deadline = microtime(true) + 15;
-        while (! ($cdr = $query()) && microtime(true) < $deadline) {
+        while (! ($cdr = $byCallId()) && microtime(true) < $deadline) {
+            if (microtime(true) > $deadline - 10 && ($cdr = $newest())) {
+                break;
+            }
             usleep(250_000);
         }
         $this->check($cdr !== null, 'no CDR was stored for the call');
