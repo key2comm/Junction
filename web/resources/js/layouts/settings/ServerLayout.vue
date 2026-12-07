@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Server settings (admin only): the pages under the top menu's Settings item, as tabs of one card. */
 import { Link } from '@inertiajs/vue3';
-import { BellRing, BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
+import { BadgeCheck, BellRing, BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
 import { computed } from 'vue';
 import { useAccess } from '@/composables/useAccess';
 import type { AdminArea } from '@/composables/useAccess';
@@ -22,12 +22,14 @@ import { edit as editClientDefaults } from '@/routes/client-defaults';
 import { edit as editEmail } from '@/routes/email';
 import { index as firewall } from '@/routes/firewall';
 import { index as reports } from '@/routes/reports';
+import { edit as editStirShaken } from '@/routes/stir-shaken';
 import { index as systemHealth } from '@/routes/system-health';
 
 const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof Mail; area: AdminArea }[] = [
     // Same order as the top menu's Settings dropdown.
     { title: 'SSL certificate', href: editCertificate(), icon: ShieldCheck, area: 'settings' },
     { title: 'Firewall', href: firewall(), icon: BrickWall, area: 'settings' },
+    { title: 'STIR/SHAKEN', href: editStirShaken(), icon: BadgeCheck, area: 'settings' },
     { title: 'Billing', href: editBilling(), icon: Receipt, area: 'billing' },
     { title: 'Branding', href: editBranding(), icon: Palette, area: 'settings' },
     { title: 'Call captures', href: editCaptures(), icon: FileAudio, area: 'settings' },

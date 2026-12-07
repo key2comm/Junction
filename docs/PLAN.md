@@ -93,7 +93,8 @@ The project ships as an installer (`install.sh` plus `installer/steps/`), so any
 
 FreeSWITCH is built from public source (signalwire/freeswitch, freeswitch/sofia-sip, freeswitch/spandsp). No SignalWire token or paid repo is needed.
 
+STIR/SHAKEN (optional, Settings → STIR/SHAKEN) uses mod_sofia's built-in support, so the installer also builds signalwire/libstirshaken with signalwire/libks and benmcollins/libjwt. If they fail to build, FreeSWITCH is built without them and the feature shows as unavailable. Known limits of mod_sofia's implementation: it fetches the caller's certificate on every verified call (there's no cache), it signs the number exactly as sent to the carrier (tech prefix included), and it reads the key and roots only when FreeSWITCH starts.
+
 ## Later
 
-- STIR/SHAKEN signing and verification (needed for North American carriers; FreeSWITCH supports it through libstirshaken).
 - Support more operating systems (Debian/Ubuntu).

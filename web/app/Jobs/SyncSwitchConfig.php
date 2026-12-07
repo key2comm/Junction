@@ -7,6 +7,7 @@ use App\Services\FirewallSync;
 use App\Services\Freeswitch\CarrierAcl;
 use App\Services\Freeswitch\GatewaySync;
 use App\Services\Freeswitch\PbxSync;
+use App\Services\StirShaken;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -15,7 +16,8 @@ use Throwable;
 
 /**
  * Pushes configuration from the database to the switch: FreeSWITCH gateways,
- * the firewall allowlist and the PBX (SIP users, IVR greetings). Dispatched
+ * the firewall allowlist, the PBX (SIP users, IVR greetings) and the
+ * STIR/SHAKEN key and certificates. Dispatched
  * (debounced) whenever accounts' IPs, trunks, gateways, extensions or IVR
  * greetings change, and every 15 minutes to follow carrier hostnames whose IPs
  * change.
@@ -30,10 +32,10 @@ class SyncSwitchConfig implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public int $uniqueFor = 60;
 
-    public function handle(GatewaySync $gateways, EndpointSync $endpoints, FirewallSync $firewall, CarrierAcl $acl, PbxSync $pbx): void
+    public function handle(GatewaySync $gateways, EndpointSync $endpoints, FirewallSync $firewall, CarrierAcl $acl, PbxSync $pbx, StirShaken $stir): void
     {
         $errors = [];
-        foreach (['gateways' => fn () => $gateways->sync(), 'endpoints' => fn () => $endpoints->sync(), 'firewall' => fn () => $firewall->apply(), 'firewall policy' => fn () => $firewall->applyPolicy(), 'carrier acl' => fn () => $acl->sync(), 'pbx' => fn () => $pbx->sync()] as $name => $sync) {
+        foreach (['gateways' => fn () => $gateways->sync(), 'endpoints' => fn () => $endpoints->sync(), 'firewall' => fn () => $firewall->apply(), 'firewall policy' => fn () => $firewall->applyPolicy(), 'carrier acl' => fn () => $acl->sync(), 'pbx' => fn () => $pbx->sync(), 'stir/shaken' => fn () => $stir->sync()] as $name => $sync) {
             try {
                 Log::info("Switch config sync: {$name}", $sync());
             } catch (Throwable $e) {

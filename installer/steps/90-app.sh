@@ -138,6 +138,13 @@ set_env SOFTSWITCH_FS_GATEWAY_DIR "$SS_FS_CONF/sip_profiles/carrier"
 set_env SOFTSWITCH_FS_DIRECTORY_DIR "$SS_FS_CONF/directory/pbx"
 set_env SOFTSWITCH_FS_ACL_DIR "$SS_FS_CONF/acl"
 set_env SOFTSWITCH_FS_GREETING_DIR "$SS_FS_GREETINGS"
+# STIR/SHAKEN: its files (written by the queue worker), and whether this FreeSWITCH can sign/verify.
+set_env SOFTSWITCH_FS_STIR_DIR "$SS_FS_CONF/stir_shaken"
+if ldd "$SS_FS_PREFIX/lib/freeswitch/mod/mod_sofia.so" 2>/dev/null | grep -q libstirshaken; then
+	set_env SOFTSWITCH_STIR_SHAKEN 1
+else
+	set_env SOFTSWITCH_STIR_SHAKEN 0
+fi
 set_env SOFTSWITCH_FS_CDR_ERROR_DIR "$SS_FS_LOG/xml_cdr"
 set_env SOFTSWITCH_FS_LOG_FILE "$SS_FS_LOG/freeswitch.log"
 set_env SOFTSWITCH_HOSTNAME "$SS_HOSTNAME"
@@ -191,6 +198,7 @@ runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" <<-SQL
 	GRANT EXECUTE ON FUNCTION softswitch_identify_endpoint(inet, text, text) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_device(bigint) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_gateway_options(bigint[]) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_stir(bigint) TO "$SS_FS_DB_USER";
 SQL
 optimize_app
 

@@ -4,7 +4,8 @@
 
     lcr.run(session, u, ctx)
       u   = util.new(session)
-      ctx = { account_id, number, max_channels, max_cps }
+      ctx = { account_id, number, max_channels, max_cps, transcode, stir_attest }
+      stir_attest: sign the vendor legs at this STIR/SHAKEN attestation (A/B/C; stir.lua)
 
   1. enforce the account's channel and CPS limits
   2. ask the routing engine (softswitch_route) for the vendor attempts; this
@@ -132,7 +133,7 @@ function M.run(session, u, ctx)
   -- both, or neither (From only).
   local function leg_vars(gw_id)
     local o = options[gw_id]
-    if not o then return "" end
+    if not o then return ctx.stir_attest and (",sip_stir_shaken_attest=" .. ctx.stir_attest) or "" end
     local vars = {}
     local codecs = o.codecs or ""
     if codecs:match("^[%w%-,]+$") then table.insert(vars, "absolute_codec_string='" .. codecs .. "'") end
@@ -149,6 +150,8 @@ function M.run(session, u, ctx)
     else
       table.insert(vars, "sip_cid_type=none")
     end
+    -- STIR/SHAKEN: mod_sofia signs the INVITE (Identity header) with our certificate.
+    if ctx.stir_attest then table.insert(vars, "sip_stir_shaken_attest=" .. ctx.stir_attest) end
     return "," .. table.concat(vars, ",")
   end
 

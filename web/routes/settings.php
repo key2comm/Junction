@@ -18,6 +18,7 @@ use App\Http\Controllers\Settings\LogController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\ReportController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Settings\StirShakenController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
 
@@ -65,6 +66,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('settings/alert-channels/{alertChannel}', [AlertChannelController::class, 'update'])->middleware(RequirePassword::class)->name('alert-channels.update');
         Route::post('settings/alert-channels/{alertChannel}/test', [AlertChannelController::class, 'sendTest'])->middleware('throttle:6,1')->name('alert-channels.test');
         Route::delete('settings/alert-channels/{alertChannel}', [AlertChannelController::class, 'destroy'])->middleware(RequirePassword::class)->name('alert-channels.destroy');
+    });
+    // STIR/SHAKEN: the signing key is a secret, so saving requires a recent password confirmation.
+    Route::middleware('admin')->group(function () {
+        Route::get('settings/stir-shaken', [StirShakenController::class, 'index'])->name('stir-shaken.edit');
+        Route::put('settings/stir-shaken', [StirShakenController::class, 'update'])->middleware(RequirePassword::class)->name('stir-shaken.update');
     });
     // Logs: search the SIP capture and FreeSWITCH's log (on the queue: php-fpm doesn't read them).
     Route::get('settings/logs', [LogController::class, 'index'])->middleware('admin')->name('logs.index');

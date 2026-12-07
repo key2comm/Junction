@@ -7,8 +7,10 @@
     0. a number we host (a PBX DID) goes to its PBX destination instead
     1. identify the customer by source IP (+ tech prefix), or else by a
        customer device's receiving rules (From domain, caller number, IP)
-    2. least-cost route it to the vendors (lcr.lua): limits, funds, failover
-    3. leave softswitch_* variables on the call for the CDR (posted by mod_xml_cdr)
+    2. STIR/SHAKEN (when on): check the caller's Identity header (stir.lua)
+    3. least-cost route it to the vendors (lcr.lua): limits, funds, failover,
+       signing the call with our certificate when the customer is set up for it
+    4. leave softswitch_* variables on the call for the CDR (posted by mod_xml_cdr)
 
   Installed to $${script_dir}/softswitch/ by install.sh, with util.lua, lcr.lua
   and pbx.lua.
@@ -106,7 +108,12 @@ if not customer then
 end
 setvar("softswitch_account_id", customer.account_id)
 
--- 2. Route it.
+-- 2. STIR/SHAKEN: verify the caller's signature (may refuse the call), and how to sign it.
+local stir = require "softswitch.stir"
+local attest = stir.inbound(session, u, tonumber(customer.account_id))
+if not session:ready() then return end
+
+-- 3. Route it.
 lcr.run(session, u, {
   account_id = tonumber(customer.account_id),
   number = customer.number,
@@ -116,4 +123,5 @@ lcr.run(session, u, {
   -- the PBX codec list (often Opus/G.722), which carriers rarely take:
   -- offer the vendor carrier codecs and transcode, like device trunk calls.
   transcode = var("sofia_profile_name") == "internal",
+  stir_attest = attest,
 })

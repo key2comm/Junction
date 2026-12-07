@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **STIR/SHAKEN, optional** (Settings → STIR/SHAKEN). Off by default, and the switch works exactly as before while it's off: Identity headers your customers send still go to your carriers unchanged. When it's on:
+  - **Signing:** paste your STIR/SHAKEN certificate, its private key (EC P-256, stored encrypted, never shown again) and the https:// address where you publish the certificate (x5u). Then set each customer to attestation **A**, **B** or **C** (or *Don't sign*) on its form. Their calls to carriers, and PBX extensions' outside calls, are signed. A call that arrives already signed is passed on unchanged, not signed again.
+  - **Verifying:** paste the STI-PA's trusted root certificates, then set each customer to *Check and record the result* or *Check, and refuse bad signatures* (SIP 438). Unsigned calls are let through. The result (e.g. `TN-Validation-Passed-A`) is shown on the call record, along with the attestation the call was signed with.
+  - Turning it on or off, and the per-customer settings, apply to the next call. A new certificate, key or root list needs a FreeSWITCH restart, which the page reminds you about.
+  - The installer builds SignalWire's open-source libstirshaken (with libks and libjwt) and links FreeSWITCH to it, so **this update rebuilds FreeSWITCH** (allow extra time) and restarts it. If those libraries fail to build, FreeSWITCH is built without them and the page says STIR/SHAKEN isn't available. `SS_STIR_SHAKEN=no` in `/etc/softswitch/softswitch.conf` skips them.
+
 ## v2.3.0 (2026-12-06)
 
 ### Added

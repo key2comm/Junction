@@ -14,7 +14,7 @@ use Throwable;
 final class Settings
 {
     public const SECRET = ['mail.password', 'backup.password', 'backup.sftp_password', 'backup.sftp_private_key', 'backup.s3_secret',
-        'ai.openai_key', 'ai.anthropic_key'];
+        'ai.openai_key', 'ai.anthropic_key', 'stir.private_key'];
 
     private const CACHE = 'softswitch.settings';
 

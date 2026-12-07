@@ -71,7 +71,7 @@ class CdrController extends Controller
             'cdr' => [
                 ...$cdr->only(['id', 'uuid', 'direction', 'caller', 'callee', 'destination', 'started_at', 'answered_at', 'ended_at', 'billsec',
                     'sip_code', 'hangup_cause', 'attempts', 'sell_prefix', 'sell_rate', 'sell_cost', 'buy_prefix', 'buy_rate', 'buy_cost',
-                    'rated_at', 'posted_at']),
+                    'rated_at', 'posted_at', 'stir_attest', 'stir_verstat']),
                 'source_ip' => $cdr->source_ip,
                 'margin' => $cdr->margin(),
                 'currency' => $cdr->customer?->currency ?? 'USD',

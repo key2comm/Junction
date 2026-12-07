@@ -24,6 +24,8 @@ type Cdr = {
     callee: string;
     destination: string | null;
     source_ip: string | null;
+    stir_attest: string | null;
+    stir_verstat: string | null;
     started_at: string;
     answered_at: string | null;
     ended_at: string | null;
@@ -135,6 +137,15 @@ const outcome = c.answered_at ? 'Answered' : isBusy ? 'Busy' : isMissed ? 'Misse
                 </dd>
                 <dt class="text-secondary">Source IP</dt>
                 <dd class="font-monospace">{{ cdr.source_ip ?? '—' }}</dd>
+                <template v-if="cdr.stir_attest || cdr.stir_verstat">
+                    <dt class="text-secondary">STIR/SHAKEN</dt>
+                    <dd>
+                        <span v-if="cdr.stir_verstat" :class="cdr.stir_verstat.includes('Failed') ? 'text-danger' : cdr.stir_verstat.includes('Passed') ? 'text-success' : ''">{{ cdr.stir_verstat }}</span>
+                        <span v-if="cdr.stir_verstat && cdr.stir_attest"> · </span>
+                        <span v-if="cdr.stir_attest === 'passthrough'">caller's signature passed on</span>
+                        <span v-else-if="cdr.stir_attest">signed, attestation {{ cdr.stir_attest }}</span>
+                    </dd>
+                </template>
                 <dt class="text-secondary">Dialled</dt>
                 <dd class="font-monospace">{{ cdr.callee }}</dd>
                 <dt class="text-secondary">Answered</dt>

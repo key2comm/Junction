@@ -48,6 +48,7 @@ function M.new(session)
     channel_limit        = "503 Service Unavailable",
     cps_limit            = "503 Service Unavailable",
     database_unavailable = "503 Service Unavailable",
+    stir_failed          = "438 Invalid Identity Header",
     -- PBX and DIDs
     unknown_extension    = "404 Not Found",
     did_deactivated      = "404 Not Found",

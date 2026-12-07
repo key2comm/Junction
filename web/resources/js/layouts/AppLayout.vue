@@ -8,42 +8,43 @@ import { Link, router, usePage } from '@inertiajs/vue3';
 import {
     Activity,
     AudioLines,
+    BadgeCheck,
     BellRing,
     BrickWall,
     Building2,
     CalendarClock,
-    FileAudio,
     ChevronDown,
+    DatabaseBackup,
+    FileAudio,
     FileText,
     Hash,
     Headphones,
+    HeartPulse,
     KeyRound,
     LayoutGrid,
     ListChecks,
     LogOut,
     Mail,
-    Package,
-    Percent,
-    Palette,
     Menu,
     Moon,
+    Package,
+    Palette,
+    Percent,
     Phone,
-    Server,
-    Sparkles,
-    Wifi,
     PhoneCall,
     Receipt,
     Route,
+    ScrollText,
+    Server,
     Settings,
     ShieldCheck,
+    Sparkles,
     Sun,
     Tags,
     UserCog,
-    Users,
     UserRound,
-    DatabaseBackup,
-    HeartPulse,
-    ScrollText,
+    Users,
+    Wifi,
 } from '@lucide/vue';
 import { onClickOutside } from '@vueuse/core';
 import { computed, ref, useTemplateRef, watchEffect } from 'vue';
@@ -80,6 +81,7 @@ import { index as aiKeys } from '@/routes/ai-keys';
 import { index as logs } from '@/routes/logs';
 import { index as dids } from '@/routes/dids';
 import { index as firewall } from '@/routes/firewall';
+import { edit as stirShaken } from '@/routes/stir-shaken';
 import { index as invoices } from '@/routes/invoices';
 import { index as billingItems } from '@/routes/billing-items';
 import { index as billingProfiles } from '@/routes/billing-profiles';
@@ -161,6 +163,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
         items: [
             { title: 'SSL certificate', href: certificate(), icon: ShieldCheck, area: 'settings' },
             { title: 'Firewall', href: firewall(), icon: BrickWall, area: 'settings' },
+            { title: 'STIR/SHAKEN', href: stirShaken(), icon: BadgeCheck, area: 'settings' },
             { title: 'Billing', href: billingSettings(), icon: Receipt, area: 'billing' },
             { title: 'Branding', href: brandingSettings(), icon: Palette, area: 'settings' },
             { title: 'Call captures', href: capturesSettings(), icon: FileAudio, area: 'settings' },

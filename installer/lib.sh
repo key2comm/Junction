@@ -36,6 +36,9 @@ resolve_defaults() {
 	: "${SS_RTP_START:=16384}" "${SS_RTP_END:=32768}"
 	: "${SS_CARRIER_IPS:=}" "${SS_HARDEN_SSH:=auto}"
 	: "${SS_FREESWITCH_REF:=v1.11.3}" "${SS_SOFIA_SIP_REF:=v1.13.19}" "${SS_SPANDSP_REF:=v3.1.1}"
+	# STIR/SHAKEN (Settings → STIR/SHAKEN): libstirshaken and its libraries. SS_STIR_SHAKEN=no skips them.
+	: "${SS_STIR_SHAKEN:=yes}" "${SS_LIBKS_REF:=v2.0.11}" "${SS_LIBJWT_REF:=v1.18.4}"
+	: "${SS_STIRSHAKEN_REF:=cb6ede40b3ce12ab76e370186a14dc141839ef07}"
 	: "${SS_WEB_ROOT:=/var/www/html}" "${SS_APP_USER:=softswitch}"
 	: "${SS_DB_NAME:=softswitch}" "${SS_DB_USER:=softswitch}"
 	: "${SS_ADMIN_EMAIL:=admin@$SS_HOSTNAME}"

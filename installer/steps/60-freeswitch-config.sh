@@ -26,7 +26,7 @@ fi
 
 # (Tolerates missing directories: on first install the config doesn't exist yet.)
 checksum() {
-	{ find "$conf" "$scripts" -type f ! -path "$conf/sip_profiles/carrier/*" ! -path "$conf/directory/pbx/*" ! -path "$conf/acl/*" ! -path "$conf/tls/*" -print0 2>/dev/null || true; } \
+	{ find "$conf" "$scripts" -type f ! -path "$conf/sip_profiles/carrier/*" ! -path "$conf/directory/pbx/*" ! -path "$conf/acl/*" ! -path "$conf/tls/*" ! -path "$conf/stir_shaken/*" -print0 2>/dev/null || true; } \
 		| sort -z | xargs -0 -r sha256sum | sha256sum
 }
 before="$(checksum)"
@@ -39,7 +39,7 @@ listing="$(mktemp)"
 while read -r rel; do
 	render "$src/$rel" "$conf/$rel" 0640
 done < "$listing"
-( cd "$conf" && find . -type f ! -path './sip_profiles/carrier/*' ! -path './directory/pbx/*' ! -path './acl/*' ! -path './tls/*' ! -name .softswitch | sed 's|^\./||' | sort ) \
+( cd "$conf" && find . -type f ! -path './sip_profiles/carrier/*' ! -path './directory/pbx/*' ! -path './acl/*' ! -path './tls/*' ! -path './stir_shaken/*' ! -name .softswitch | sed 's|^\./||' | sort ) \
 	| comm -23 - "$listing" | while read -r stale; do rm -f -- "$conf/$stale"; done
 rm -f -- "$listing"
 touch "$conf/.softswitch"
@@ -49,9 +49,9 @@ install -m 0640 "$SS_ROOT/deploy/freeswitch/scripts/softswitch/"*.lua "$scripts/
 
 chown -R root:freeswitch "$conf" "$scripts"
 find "$conf" "$scripts" -type d -exec chmod 0750 {} +
-# Gateway files, PBX users and IVR greetings are written by the app's queue
+# Gateway files, PBX users, IVR greetings and STIR/SHAKEN keys are written by the app's queue
 # worker (a member of the freeswitch group).
-install -d -o freeswitch -g freeswitch -m 2770 "$conf/sip_profiles/carrier" "$conf/sip_profiles/carrier/pbx-port" "$conf/directory/pbx" "$conf/acl" "$SS_FS_GREETINGS"
+install -d -o freeswitch -g freeswitch -m 2770 "$conf/sip_profiles/carrier" "$conf/sip_profiles/carrier/pbx-port" "$conf/directory/pbx" "$conf/acl" "$conf/stir_shaken" "$SS_FS_GREETINGS"
 install -d -o freeswitch -g freeswitch -m 0750 "$SS_FS_LOG/xml_cdr"
 
 # Certificates (tls/ is FreeSWITCH's certs_dir). FreeSWITCH writes its WebRTC
@@ -94,9 +94,13 @@ if ha_standby; then
 	return 0
 fi
 
-if [ "$before" != "$after" ] || ! systemctl is-active -q freeswitch; then
-	info "FreeSWITCH configuration changed; restarting"
+# A rebuilt FreeSWITCH (step 50) also needs a restart to run the new build.
+build_ref="$(cat "$SS_BUILD_DIR/freeswitch/.softswitch-built" 2>/dev/null || true)"
+started_ref="$(cat "$SS_BUILD_DIR/freeswitch/.softswitch-started" 2>/dev/null || true)"
+if [ "$before" != "$after" ] || [ "$build_ref" != "$started_ref" ] || ! systemctl is-active -q freeswitch; then
+	info "FreeSWITCH configuration or build changed; restarting"
 	systemctl restart freeswitch
+	[ -z "$build_ref" ] || echo "$build_ref" > "$SS_BUILD_DIR/freeswitch/.softswitch-started"
 else
 	info "FreeSWITCH configuration unchanged"
 fi
