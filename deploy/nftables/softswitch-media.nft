@@ -1,0 +1,36 @@
+#!/usr/sbin/nft -f
+# Junction media node firewall (FreeSWITCH only, behind the main server's
+# Kamailio). Rendered by install.sh to /etc/nftables/softswitch.nft.
+# Carriers never talk to this server: only the main server reaches its SIP
+# and event socket ports. Media (RTP) flows directly with the carriers.
+# fail2ban manages its own table (inet f2b-table) and is not touched here.
+
+destroy table inet softswitch
+table inet softswitch {
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif lo accept
+
+		ct state established,related accept
+		ct state invalid drop
+
+		meta l4proto { icmp, ipv6-icmp } accept
+
+		tcp dport @SS_SSH_PORT@ ct state new limit rate 15/minute burst 10 packets accept
+
+		# The main server: its Kamailio sends calls to the carrier profile, and
+		# its scheduler reads calls and health over the event socket.
+		ip saddr @SS_MAIN_SERVER@ udp dport @SS_FS_CARRIER_PORT@ accept
+		ip saddr @SS_MAIN_SERVER@ tcp dport { @SS_FS_CARRIER_PORT@, 8021 } accept
+
+		# RTP
+		udp dport @SS_RTP_START@-@SS_RTP_END@ accept
+
+		counter drop
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}

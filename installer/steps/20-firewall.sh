@@ -24,7 +24,9 @@ fi
 
 rules=/etc/nftables/softswitch.nft
 new="$(mktemp)"
-render "$SS_ROOT/deploy/nftables/softswitch.nft" "$new" 0600
+# A media node only lets the main server in (and RTP); see deploy/nftables/softswitch-media.nft.
+if media_node; then template=softswitch-media.nft; else template=softswitch.nft; fi
+render "$SS_ROOT/deploy/nftables/$template" "$new" 0600
 nft -c -f "$new" || { rm -f "$new"; die "firewall rules failed validation; nothing applied"; }
 
 boot_conf=/etc/sysconfig/nftables.conf
@@ -83,7 +85,7 @@ else
 fi
 
 # Static carrier IPs from the installer config (the app adds the rest).
-if [ -n "$SS_CARRIER_IPS" ]; then
+if [ -n "$SS_CARRIER_IPS" ] && ! media_node; then
 	printf '%s\n' $SS_CARRIER_IPS | /usr/local/sbin/softswitch-firewall apply >/dev/null
 	info "Static carrier IPs allowed: $SS_CARRIER_IPS"
 fi

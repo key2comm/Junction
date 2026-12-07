@@ -1,3 +1,6 @@
 # Junction SIP edge: FreeSWITCH nodes (installed by install.sh step 75; do not edit here).
+# Set 1: every FreeSWITCH node (this server's, then the media nodes, added by
+# step 75 from SS_MEDIA_NODES); set 2: this server's only.
 # setid  destination                                  flags  priority  attributes
 1 sip:127.0.0.1:@SS_FS_CARRIER_PORT@ 0 0 socket=udp:127.0.0.1:@SS_EDGE_PORT@;name=local
+2 sip:127.0.0.1:@SS_FS_CARRIER_PORT@ 0 0 socket=udp:127.0.0.1:@SS_EDGE_PORT@;name=local

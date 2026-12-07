@@ -11,6 +11,7 @@ use App\Models\Trunk;
 use App\Models\User;
 use App\Services\AlertEngine;
 use App\Services\Freeswitch\EventSocket;
+use App\Services\Freeswitch\FreeswitchNodes;
 use App\Services\SystemHealth;
 use App\Support\AdminRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -162,6 +163,71 @@ class SystemHealthTest extends TestCase
         $this->readings();
         app(AlertEngine::class)->run();
         $this->assertSame(0, Alert::query()->where('type', 'edge_down')->where('status', 'open')->count());
+    }
+
+    /** A media node at 192.0.2.21 whose FreeSWITCH answers (with this status) or not (null). */
+    private function fakeNode(?string $status, string $sofia = self::SOFIA): void
+    {
+        config(['softswitch.media_nodes' => ['192.0.2.21']]);
+        $this->app->instance(FreeswitchNodes::class, new class($status, $sofia) extends FreeswitchNodes
+        {
+            public function __construct(private ?string $status, private string $sofia) {}
+
+            public function socket(string $ip): EventSocket
+            {
+                return new class($this->status, $this->sofia) extends EventSocket
+                {
+                    public function __construct(private ?string $status, private string $sofia) {}
+
+                    public function apiMany(array $commands, ?float $timeout = null): array
+                    {
+                        if ($this->status === null) {
+                            throw new RuntimeException('Cannot reach FreeSWITCH event socket: timed out');
+                        }
+
+                        return [$this->status, $this->sofia];
+                    }
+                };
+            }
+        });
+    }
+
+    public function test_a_media_node_not_answering_alerts_after_the_grace_period_and_resolves(): void
+    {
+        $this->fakeNode(self::STATUS);
+        $this->readings();
+        $this->assertSame('ok', $this->check('node:192.0.2.21')['state']);
+        $this->assertSame('ok', $this->check('freeswitch')['state'], "this server's own reading is unchanged");
+
+        $this->fakeNode(null);
+        $this->readings();
+        $this->assertSame('critical', $this->check('node:192.0.2.21')['state']);
+        app(AlertEngine::class)->run();
+        $this->assertSame(0, Alert::query()->where('type', 'node_down')->count(), 'a restart takes a few seconds');
+
+        $fast = Cache::get(SystemHealth::FAST);
+        $fast['nodes']['192.0.2.21']['down_since'] = now()->subMinutes(3)->toIso8601String();
+        Cache::put(SystemHealth::FAST, $fast);
+        app(AlertEngine::class)->run();
+        $this->assertSame(1, Alert::query()->where('type', 'node_down')->where('status', 'open')->count());
+
+        $this->fakeNode(self::STATUS);
+        $this->readings();
+        app(AlertEngine::class)->run();
+        $this->assertSame(0, Alert::query()->where('type', 'node_down')->where('status', 'open')->count());
+    }
+
+    public function test_a_media_node_without_its_carrier_profile_is_critical(): void
+    {
+        $this->fakeNode(self::STATUS, str_replace("5080\tRUNNING (0)", "5080\tDOWN", self::SOFIA));
+        $this->readings();
+        $this->assertSame('critical', $this->check('node:192.0.2.21')['state']);
+    }
+
+    public function test_without_media_nodes_there_is_no_node_check(): void
+    {
+        $this->readings();
+        $this->assertSame([], collect(SystemHealth::checks())->filter(fn ($c) => str_starts_with($c['key'], 'node:'))->all());
     }
 
     public function test_without_kamailio_there_is_no_edge_check(): void

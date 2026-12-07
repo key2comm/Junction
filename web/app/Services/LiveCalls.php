@@ -6,8 +6,11 @@ use App\Models\Account;
 use App\Models\Endpoint;
 use App\Models\Gateway;
 use App\Services\Freeswitch\EventSocket;
+use App\Services\Freeswitch\FreeswitchNodes;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Calls in progress, from FreeSWITCH ("show channels" plus each call's own
@@ -25,6 +28,9 @@ use Illuminate\Support\Facades\DB;
  * Only the queue worker / scheduler talks to FreeSWITCH (SELinux keeps PHP-FPM
  * off the event socket), so pages read a snapshot that the scheduler refreshes
  * every 5 seconds while someone is watching.
+ *
+ * With media nodes, every node's calls are listed (each call says which node
+ * it is on); a node that doesn't answer is left out of that snapshot.
  */
 class LiveCalls
 {
@@ -39,7 +45,12 @@ class LiveCalls
         'pbx_local' => 'PBX internal',
     ];
 
-    public function __construct(private EventSocket $esl) {}
+    private FreeswitchNodes $nodes;
+
+    public function __construct(EventSocket $esl, ?FreeswitchNodes $nodes = null)
+    {
+        $this->nodes = $nodes ?? new FreeswitchNodes($esl);
+    }
 
     /** Called by pages and the API: keep snapshots coming (longer than the page's slowest refresh, 60 s). */
     public static function watch(): void
@@ -56,7 +67,38 @@ class LiveCalls
     /** @return array{at: string, calls: list<array<string, mixed>>} */
     public function refresh(): array
     {
-        $json = json_decode($this->esl->api('show channels as json'), true);
+        $callers = $dumps = $legs = $nodeOf = [];
+        foreach ($this->nodes->all() as $name => $esl) {
+            try {
+                [$nodeCallers, $nodeDumps, $nodeLegs] = $this->read($esl);
+            } catch (Throwable $e) {
+                if ($name === FreeswitchNodes::MAIN) {
+                    throw $e;
+                }
+                Log::warning('Live calls: media node not answering', ['node' => $name, 'error' => $e->getMessage()]);
+
+                continue;
+            }
+            foreach ($nodeCallers as $r) {
+                $nodeOf[$r['uuid']] = $name === FreeswitchNodes::MAIN ? null : $name;
+            }
+            $callers = [...$callers, ...$nodeCallers];
+            $dumps += $nodeDumps;
+            $legs += $nodeLegs;
+        }
+
+        return $this->build($callers, $dumps, $legs, $nodeOf);
+    }
+
+    /**
+     * One FreeSWITCH node's caller legs, their variables, and the
+     * carrier/device leg of each.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: array<string, array<string, mixed>>, 2: array<string, array<string, mixed>>}
+     */
+    private function read(EventSocket $esl): array
+    {
+        $json = json_decode($esl->api('show channels as json'), true);
         $rows = array_values(array_filter($json['rows'] ?? [], fn ($r) => preg_match('/^[0-9a-f-]{36}$/i', (string) ($r['uuid'] ?? ''))
             && str_starts_with((string) ($r['name'] ?? ''), 'sofia/') && ! str_starts_with((string) $r['name'], 'sofia/selftest/')));
         $callers = array_values(array_filter($rows, fn ($r) => ($r['direction'] ?? '') === 'inbound'));
@@ -71,7 +113,7 @@ class LiveCalls
             $commands[] = "uuid_getvar {$r['uuid']} softswitch_parent_uuid";
             $commands[] = "uuid_getvar {$r['uuid']} softswitch_gateway_id";
         }
-        $out = $commands ? $this->esl->apiMany($commands) : [];
+        $out = $commands ? $esl->apiMany($commands) : [];
 
         $dumps = [];
         foreach ($callers as $i => $r) {
@@ -95,6 +137,18 @@ class LiveCalls
                 $legs[$r['uuid']] = $byUuid[$other];
             }
         }
+
+        return [$callers, $dumps, $legs];
+    }
+
+    /**
+     * The snapshot, from every node's calls.
+     *
+     * @param  array<string, ?string>  $nodeOf  caller uuid => media node (null: this server)
+     * @return array{at: string, calls: list<array<string, mixed>>}
+     */
+    private function build(array $callers, array $dumps, array $legs, array $nodeOf): array
+    {
 
         $var = fn (string $uuid, string $name) => ($v = $dumps[$uuid]["variable_{$name}"] ?? null) !== null && $v !== '' ? (string) $v : null;
         $uuids = array_column($callers, 'uuid');
@@ -130,6 +184,7 @@ class LiveCalls
 
             $calls[] = [
                 'uuid' => $uuid,
+                'node' => $nodeOf[$uuid] ?? null,
                 'started_at' => gmdate('Y-m-d\TH:i:s\Z', (int) ($r['created_epoch'] ?? $now)),
                 'state' => $answered > 0 ? 'answered' : ($ringing ? 'ringing' : 'routing'),
                 'direction' => $direction,

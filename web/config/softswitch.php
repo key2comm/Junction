@@ -50,6 +50,12 @@ return [
         'password' => env('SOFTSWITCH_INTERNAL_PASSWORD'),
     ],
 
+    // Media nodes (installer SS_MEDIA_NODES): more FreeSWITCH servers behind Kamailio.
+    // Their FreeSWITCH posts call records here, and the scheduler reads their calls
+    // and health over their event socket (same port and password as this server's).
+    'media_nodes' => array_values(array_filter(preg_split('/[\s,]+/', (string) env('SOFTSWITCH_MEDIA_NODES', '')),
+        fn ($ip) => filter_var($ip, FILTER_VALIDATE_IP) !== false)),
+
     'esl' => [
         'host' => env('SOFTSWITCH_ESL_HOST', '127.0.0.1'),
         'port' => (int) env('SOFTSWITCH_ESL_PORT', 8021),

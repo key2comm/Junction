@@ -1,6 +1,6 @@
 <configuration name="xml_cdr.conf" description="Post every call's CDR to the Softswitch app">
   <settings>
-    <param name="url" value="http://127.0.0.1:8008/internal/freeswitch/cdr"/>
+    <param name="url" value="http://@SS_FS_APP_HOST@:8008/internal/freeswitch/cdr"/>
     <param name="cred" value="$${softswitch_internal_cred}"/>
     <param name="auth-scheme" value="basic"/>
     <param name="retries" value="5"/>

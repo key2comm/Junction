@@ -50,3 +50,24 @@ LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
     WHERE p_max_channels IS NOT NULL OR p_max_cps > 0
 $$;
 REVOKE ALL ON FUNCTION softswitch_edge_counter(text, integer, numeric) FROM PUBLIC;
+
+-- Media nodes: Kamailio keeps calls to one of our DIDs on the main server's
+-- FreeSWITCH, where the PBX features (extensions, IVRs, voicemail) are.
+CREATE OR REPLACE FUNCTION softswitch_edge_local(p_number text)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    RETURN EXISTS (SELECT 1 FROM softswitch_did(p_number));
+END
+$$;
+REVOKE ALL ON FUNCTION softswitch_edge_local(text) FROM PUBLIC;
+
+-- Media nodes: the files they keep the same as the main server's (vendor
+-- gateways, STIR/SHAKEN), published by the app (App\Services\Freeswitch\MediaNodeFiles)
+-- and read by node_sync.lua with FreeSWITCH's role.
+CREATE OR REPLACE FUNCTION softswitch_node_files()
+RETURNS TABLE (name text, content text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT f.name::text, f.content FROM media_node_files f ORDER BY f.name
+$$;
+REVOKE ALL ON FUNCTION softswitch_node_files() FROM PUBLIC;

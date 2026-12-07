@@ -8,6 +8,15 @@
 # survive a restart (their topology-hiding state is in PostgreSQL); calls being
 # set up at that moment fail and are retried by the carrier.
 
+# A media node sits behind the main server's Kamailio and has none of its own.
+if media_node; then
+	if systemctl cat kamailio.service >/dev/null 2>&1; then
+		systemctl disable -q --now kamailio || true
+	fi
+	info "Media node: behind the main server's Kamailio ($SS_MAIN_SERVER)"
+	return 0
+fi
+
 if [ "$SS_KAMAILIO" != yes ]; then
 	if systemctl cat kamailio.service >/dev/null 2>&1; then
 		systemctl disable -q --now kamailio || true
@@ -69,16 +78,23 @@ staged="$(mktemp -d)"
 for f in $files; do
 	render "$SS_ROOT/deploy/kamailio/$f" "$staged/$f" 0640
 done
+# Media nodes join dispatcher set 1, reached from this server's private address.
+for node in $SS_MEDIA_NODES; do
+	printf '1 sip:%s:%s 0 0 socket=udp:%s:%s;name=node-%s\n' \
+		"$node" "$SS_FS_CARRIER_PORT" "$SS_PRIVATE_IP" "$SS_EDGE_PORT" "$node" >> "$staged/dispatcher.list"
+done
 if ! out="$(kamailio -c -f "$staged/kamailio.cfg" 2>&1)"; then
 	rm -rf -- "$staged"
 	printf '%s\n' "$out" | tail -20 >&2
 	die "the Kamailio configuration doesn't pass its check (kamailio -c); the running one was kept"
 fi
 changed=0
+nodes_changed=0
 for f in $files; do
 	if ! cmp -s "$staged/$f" "/etc/kamailio/$f"; then
 		install -o root -g kamailio -m 0640 "$staged/$f" "/etc/kamailio/$f"
-		changed=1
+		# Only the node list: reloaded in place (a restart forgets the channel counts).
+		if [ "$f" = dispatcher.list ]; then nodes_changed=1; else changed=1; fi
 	fi
 done
 rm -rf -- "$staged"
@@ -93,6 +109,9 @@ fi
 systemctl enable -q kamailio
 if [ "$changed" = 1 ] || ! systemctl is-active -q kamailio; then
 	systemctl restart kamailio
+elif [ "$nodes_changed" = 1 ]; then
+	kamcmd dispatcher.reload >/dev/null || systemctl restart kamailio
+	info "Kamailio: FreeSWITCH node list reloaded"
 fi
 for _ in $(seq 1 10); do
 	systemctl is-active -q kamailio && break
@@ -100,3 +119,4 @@ for _ in $(seq 1 10); do
 done
 systemctl is-active -q kamailio || die "Kamailio did not start: see journalctl -u kamailio"
 info "Kamailio: carriers on $SS_PUBLIC_IP:$SS_CARRIER_PORT, FreeSWITCH behind it on 127.0.0.1:$SS_FS_CARRIER_PORT"
+[ -z "$SS_MEDIA_NODES" ] || info "Kamailio: media nodes $SS_MEDIA_NODES, reached from $SS_PRIVATE_IP:$SS_EDGE_PORT"

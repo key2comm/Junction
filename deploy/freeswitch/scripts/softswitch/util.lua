@@ -106,7 +106,9 @@ end
 -- nil when Kamailio is off (the profile then uses the public address itself).
 function M.edge_from_domain()
   if (freeswitch.getGlobalVariable("softswitch_edge_ip") or "") == "" then return nil end
-  local ip = freeswitch.getGlobalVariable("softswitch_public_ip") or ""
+  -- Kamailio's public address (on a media node, the main server's, not this node's).
+  local ip = freeswitch.getGlobalVariable("softswitch_edge_public_ip") or ""
+  if ip == "" then ip = freeswitch.getGlobalVariable("softswitch_public_ip") or "" end
   if not ip:match("^[%x%.:]+$") then return nil end
   return "sip_invite_domain=" .. ip
 end

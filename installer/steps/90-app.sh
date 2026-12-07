@@ -1,6 +1,11 @@
 # Deploy the Laravel admin UI / API (web/) to $SS_WEB_ROOT, build it, migrate,
 # and run its queue worker + scheduler under systemd.
 
+if media_node; then
+	info "Media node: the app runs on the main server"
+	return 0
+fi
+
 # Who owns what:
 #  - The live code ($SS_WEB_ROOT) is root's: the app (php-fpm, queue, scheduler,
 #    all running as $SS_APP_USER) can read it but not change it, so a flaw in
@@ -134,6 +139,8 @@ set_env SOFTSWITCH_MAX_CALL_DURATION "$SS_MAX_CALL_DURATION"
 [ -z "${SS_UPDATE_TOKEN:-}" ] || set_env SOFTSWITCH_UPDATE_TOKEN "$SS_UPDATE_TOKEN"
 set_env SOFTSWITCH_SELFTEST_PORT "$SS_SELFTEST_PORT"
 set_env SOFTSWITCH_CARRIER_PORT "$SS_CARRIER_PORT"
+# Media nodes: more FreeSWITCH servers behind Kamailio (the scheduler reads their calls and health).
+set_env SOFTSWITCH_MEDIA_NODES "$SS_MEDIA_NODES"
 if [ "$SS_KAMAILIO" = yes ]; then set_env SOFTSWITCH_EDGE 1; else set_env SOFTSWITCH_EDGE 0; fi
 set_env SOFTSWITCH_FS_GATEWAY_DIR "$SS_FS_CONF/sip_profiles/carrier"
 set_env SOFTSWITCH_FS_DIRECTORY_DIR "$SS_FS_CONF/directory/pbx"
@@ -200,11 +207,13 @@ runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" <<-SQL
 	GRANT EXECUTE ON FUNCTION softswitch_device(bigint) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_gateway_options(bigint[]) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_stir(bigint) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_node_files() TO "$SS_FS_DB_USER";
 SQL
 # Kamailio's role (step 75, the SIP edge): only the limits it counts for each call.
 if [ -n "$(runuser -u postgres -- psql -qAtX -c "SELECT 1 FROM pg_roles WHERE rolname = '$SS_KAM_DB_USER'")" ]; then
 	runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" \
-		-c "GRANT EXECUTE ON FUNCTION softswitch_edge_limits(inet, text, text, text) TO \"$SS_KAM_DB_USER\""
+		-c "GRANT EXECUTE ON FUNCTION softswitch_edge_limits(inet, text, text, text) TO \"$SS_KAM_DB_USER\"" \
+		-c "GRANT EXECUTE ON FUNCTION softswitch_edge_local(text) TO \"$SS_KAM_DB_USER\""
 fi
 optimize_app
 

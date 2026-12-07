@@ -8,6 +8,11 @@
   <X-PRE-PROCESS cmd="set" data="carrier_sip_ip=@SS_FS_CARRIER_IP@"/>
   <X-PRE-PROCESS cmd="set" data="carrier_sip_port=@SS_FS_CARRIER_SIP_PORT@"/>
   <X-PRE-PROCESS cmd="set" data="softswitch_edge_ip=@SS_FS_EDGE_IP@"/>
+  <!-- The public address carriers see (Kamailio's, the main server's on a media node). -->
+  <X-PRE-PROCESS cmd="set" data="softswitch_edge_public_ip=@SS_EDGE_PUBLIC_IP@"/>
+  <!-- A media node (FreeSWITCH only, behind the main server's Kamailio): it keeps its
+       gateway and STIR/SHAKEN files in step with the main server's (node_sync.lua). -->
+  <X-PRE-PROCESS cmd="set" data="softswitch_media_node=@SS_FS_MEDIA_NODE@"/>
   <!-- TLS on the carrier profile is only used to reach customer PBX/Devices over TLS (the firewall keeps the port closed to inbound). -->
   <X-PRE-PROCESS cmd="set" data="carrier_tls_port=@SS_CARRIER_TLS_PORT@"/>
   <X-PRE-PROCESS cmd="set" data="internal_sip_port=@SS_PBX_PORT@"/>

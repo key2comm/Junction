@@ -49,6 +49,8 @@ class AlertEngine
             'help' => 'FreeSWITCH has not answered for {minutes} minutes, or one of its SIP profiles is not running.'],
         'edge_down' => ['label' => 'SIP edge (Kamailio) down', 'kind' => 'operational', 'severity' => 'critical',
             'help' => 'Kamailio, which carriers send their calls to, has not answered on the carrier port for {minutes} minutes. (Only when Kamailio is in use.)'],
+        'node_down' => ['label' => 'Media node down', 'kind' => 'operational', 'severity' => 'critical',
+            'help' => "A media node's FreeSWITCH has not answered for {minutes} minutes, or its carrier SIP profile is not running. (Only with media nodes.)"],
         'disk_space' => ['label' => 'Disk almost full', 'kind' => 'operational', 'severity' => 'critical',
             'help' => "The server's disk is {percent}% full or more."],
         'queue_stuck' => ['label' => 'Background jobs stuck', 'kind' => 'operational', 'severity' => 'critical',
@@ -64,7 +66,7 @@ class AlertEngine
     ];
 
     /** Server health rules: their findings come from SystemHealth::checks(). */
-    public const HEALTH_RULES = ['freeswitch_down', 'edge_down', 'disk_space', 'queue_stuck', 'cdr_not_saved', 'backup_missed', 'certificate_expiring', 'cdr_months_missing'];
+    public const HEALTH_RULES = ['freeswitch_down', 'edge_down', 'node_down', 'disk_space', 'queue_stuck', 'cdr_not_saved', 'backup_missed', 'certificate_expiring', 'cdr_months_missing'];
 
     /** @var list<array<string, mixed>>|null this run's health checks */
     private ?array $health = null;

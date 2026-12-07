@@ -7,6 +7,10 @@ if ha_standby; then
 	info "Backup server: no self-test (it doesn't take calls until it's made the main server)"
 	return 0
 fi
+if media_node; then
+	info "Media node: run the self-test on the main server"
+	return 0
+fi
 
 info "Running the call self-test (about 40 seconds)"
 if (cd "$SS_WEB_ROOT" && runuser -u "$SS_APP_USER" -- php artisan softswitch:selftest --no-ansi); then

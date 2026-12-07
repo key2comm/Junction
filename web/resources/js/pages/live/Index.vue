@@ -12,6 +12,7 @@ import { show as showTrunk } from '@/routes/trunks';
 
 type Call = {
     uuid: string;
+    node: string | null; // the media node it's on (null: this server)
     started_at: string;
     state: 'routing' | 'ringing' | 'answered';
     caller: string | null;
@@ -153,6 +154,7 @@ function hangup(uuid: string) {
                         <td class="text-nowrap">
                             <Badge :variant="c.state === 'answered' ? 'default' : 'secondary'">{{ c.state }}</Badge>
                             <span v-if="c.state !== 'answered'" class="ms-1 small text-secondary tabular-nums">{{ fmt(elapsed(c.started_at)) }}</span>
+                            <div v-if="c.node" class="small text-secondary">on node {{ c.node }}</div>
                         </td>
                         <td class="small">
                             <Link v-if="c.trunk" :href="showTrunk(c.trunk.id)">{{ c.vendor_name ?? c.vendor }}</Link>

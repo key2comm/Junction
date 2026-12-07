@@ -7,15 +7,16 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Guards /internal/* (FreeSWITCH -> Laravel callbacks): loopback clients only,
- * with the shared HTTP Basic credentials the installer gives FreeSWITCH.
+ * Guards /internal/* (FreeSWITCH -> Laravel callbacks): loopback clients and
+ * media nodes only, with the shared HTTP Basic credentials the installer gives
+ * FreeSWITCH.
  */
 class InternalAuth
 {
     public function handle(Request $request, Closure $next): Response
     {
         $ip = (string) $request->server('REMOTE_ADDR');
-        if (! in_array($ip, ['127.0.0.1', '::1'], true)) {
+        if (! in_array($ip, ['127.0.0.1', '::1', ...config('softswitch.media_nodes')], true)) {
             abort(404);
         }
 
