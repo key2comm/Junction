@@ -109,6 +109,8 @@ class SelfTest extends Command
                 'Unknown customer is refused (403)' => fn () => $this->unknownCustomer($esl, $ip),
                 'Blocked destination is refused (403)' => fn () => $this->blocked($esl, $ip),
                 'Dialing rules refuse other countries (403)' => fn () => $this->dialingRules($esl, $ip),
+                'Channel limit: a second call is refused (503)' => fn () => $this->channelLimit($esl, $ip),
+                'CPS limit: a call too soon is refused (503)' => fn () => $this->cpsLimit($esl, $ip),
                 // Funds checks only apply while the built-in billing is on (Settings → Billing).
                 ...(Billing::enabled() ? [
                     'No funds: call refused (402)' => fn () => $this->noFunds($esl, $ip),
@@ -236,6 +238,47 @@ class SelfTest extends Command
         $this->check($cdr->billsec === 0 && $cdr->sell_cost === '0.000000', 'an unanswered call was billed');
 
         return 'customer got busy; next carrier not tried';
+    }
+
+    /** One call at a time: a second call while the first is up is refused (counted by Kamailio, when it's in use, and by FreeSWITCH). */
+    private function channelLimit(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_channels' => 1])->saveQuietly();
+        $second = null;
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
+                during: function () use ($esl, $ip, &$second) {
+                    $second = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+                });
+        } finally {
+            $customer->forceFill(['max_channels' => null])->saveQuietly();
+        }
+
+        $this->check($second?->hangup_cause === 'channel_limit', 'second call: reason '.($second?->hangup_cause ?? 'none'));
+        $this->check($second->sip_code === 503, "second call: SIP {$second->sip_code}");
+
+        return 'second call refused: 503, reason channel_limit';
+    }
+
+    /** One call per 10 seconds: a second call right after the first is refused. */
+    private function cpsLimit(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_cps' => 0.1])->saveQuietly();
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 1, expectAnswer: true);
+            $cdr = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+        } finally {
+            $customer->forceFill(['max_cps' => null])->saveQuietly();
+        }
+
+        $this->check($cdr->hangup_cause === 'cps_limit', "reason {$cdr->hangup_cause}");
+        $this->check($cdr->sip_code === 503, "SIP {$cdr->sip_code}");
+
+        return 'call too soon refused: 503, reason cps_limit';
     }
 
     private function unknownCustomer(EventSocket $esl, string $ip): string
