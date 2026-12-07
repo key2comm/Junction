@@ -10,6 +10,12 @@ src="$SS_ROOT/deploy/freeswitch/conf"
 fs_cli="$SS_FS_PREFIX/bin/fs_cli"
 scripts="$SS_FS_PREFIX/share/freeswitch/scripts/softswitch"
 
+# Kamailio turned off (SS_KAMAILIO=no): it must let go of the carrier port
+# before FreeSWITCH's carrier profile takes it back.
+if [ "$SS_KAMAILIO" = no ]; then
+	systemctl disable -q --now kamailio 2>/dev/null || true
+fi
+
 export SS_FS_DB_PASSWORD="$(secret FS_DB_PASSWORD)"
 export SS_ESL_PASSWORD="$(secret ESL_PASSWORD)"
 export SS_INTERNAL_PASSWORD="$(secret INTERNAL_PASSWORD)"
@@ -137,7 +143,7 @@ for profile in carrier internal selftest; do
 	[ "$running" = 1 ] || fs_failed "SIP profile '$profile' is not running (it may not be able to use $SS_PUBLIC_IP)"
 done
 info "FreeSWITCH running: $("$fs_cli" -x version | awk 'NR==1')"
-info "SIP profiles: carrier on $SS_PUBLIC_IP:$SS_CARRIER_PORT, internal (PBX, and carriers too) on $SS_PUBLIC_IP:$SS_PBX_PORT"
+info "SIP profiles: carrier on $SS_FS_CARRIER_IP:$SS_FS_CARRIER_SIP_PORT, internal (PBX, and carriers too) on $SS_PUBLIC_IP:$SS_PBX_PORT"
 
 # Now that FreeSWITCH logs exist, turn on its fail2ban jail.
 . "$SS_ROOT/installer/steps/30-fail2ban.sh"

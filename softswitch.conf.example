@@ -15,6 +15,12 @@ SS_SELFTEST_PORT=5090   # built-in self-test vendor; never opened in the firewal
 SS_RTP_START=16384
 SS_RTP_END=32768
 
+# Kamailio as the SIP edge for carrier traffic: carriers talk only to Kamailio on
+# SS_CARRIER_PORT, and FreeSWITCH's carrier profile listens on loopback behind it
+# (127.0.0.1:SS_FS_CARRIER_PORT). "no" lets carriers reach FreeSWITCH directly.
+# PBX phones always register to FreeSWITCH on SS_PBX_PORT.
+SS_KAMAILIO=yes
+
 # Extra IPs/CIDRs always allowed to reach SS_CARRIER_PORT. Customer IPs and
 # vendor gateways from the admin UI are added automatically.
 SS_CARRIER_IPS=""

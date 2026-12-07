@@ -98,7 +98,8 @@ class CdrIngestor
                 'direction' => in_array($direction, Cdr::DIRECTIONS, true) ? $direction : 'carrier',
                 'customer_account_id' => $int($var('softswitch_account_id')),
                 'endpoint_id' => ($e = $int($var('softswitch_endpoint_id'))) && Endpoint::query()->whereKey($e)->exists() ? $e : null,
-                'source_ip' => $this->ip((string) ($profile->network_addr ?? $var('network_addr') ?? '')),
+                // The caller's own address: behind Kamailio, network_addr is Kamailio's (route.lua sets softswitch_source_ip).
+                'source_ip' => $this->ip((string) ($var('softswitch_source_ip') ?? $profile->network_addr ?? $var('network_addr') ?? '')),
                 'caller' => mb_substr((string) ($profile->caller_id_number ?? $var('caller_id_number') ?? ''), 0, 64) ?: null,
                 'callee' => mb_substr((string) ($profile->destination_number ?? $var('destination_number') ?? ''), 0, 64),
                 'destination' => $var('softswitch_destination'),

@@ -26,6 +26,15 @@ local var, setvar = u.var, u.setvar
 local src_ip = var("network_addr") or var("sip_network_ip") or ""
 local dialled = var("destination_number") or ""
 
+-- Behind Kamailio (the SIP edge), every call comes from Kamailio, which puts the
+-- caller's own address in X-SS-Src-IP (and strips that header from anyone else).
+-- Trust it only from Kamailio's address.
+local edge_ip = freeswitch.getGlobalVariable("softswitch_edge_ip") or ""
+if edge_ip ~= "" and src_ip == edge_ip and var("sofia_profile_name") == "carrier" then
+  src_ip = var("sip_h_X-SS-Src-IP") or ""
+end
+setvar("softswitch_source_ip", src_ip)
+
 if not src_ip:match("^[%x%.:]+$") or #src_ip > 45 then
   return u.reject("unknown_customer")
 end

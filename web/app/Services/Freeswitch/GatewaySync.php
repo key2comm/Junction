@@ -154,11 +154,25 @@ class GatewaySync
         if ($gateway->from_domain) {
             $params['from-domain'] = $gateway->from_domain;
         }
+        $variables = [];
         if ($gateway->outbound_proxy) {
-            $params['outbound-proxy'] = $gateway->outbound_proxy;
+            if (config('softswitch.edge') && ($gateway->source_port ?? 'carrier') !== 'pbx') {
+                // Behind Kamailio, the carrier profile sends everything to Kamailio; the
+                // header tells Kamailio to relay this gateway's calls via the proxy.
+                $variables['sip_h_X-SS-Proxy'] = "sip:{$gateway->outbound_proxy}";
+            } else {
+                $params['outbound-proxy'] = $gateway->outbound_proxy;
+            }
         }
 
         $lines = array_map(fn ($k, $v) => "    <param name=\"{$e($k)}\" value=\"{$e($v)}\"/>", array_keys($params), $params);
+        if ($variables) {
+            $lines[] = '    <variables>';
+            foreach ($variables as $k => $v) {
+                $lines[] = "      <variable name=\"{$e($k)}\" value=\"{$e($v)}\" direction=\"outbound\"/>";
+            }
+            $lines[] = '    </variables>';
+        }
 
         return "<include>\n  <!-- Generated from gateway #{$gateway->id} (trunk #{$gateway->trunk_id}). Do not edit. -->\n"
             ."  <gateway name=\"{$e($gateway->name)}\">\n".implode("\n", $lines)."\n  </gateway>\n</include>\n";

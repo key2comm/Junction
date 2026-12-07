@@ -11,8 +11,12 @@
   <profiles>
     <!--
       carrier: all wholesale traffic, customers in and vendors out. Only
-      allowlisted carrier IPs reach this port (nftables); the routing engine
+      allowlisted carrier IPs reach the carrier port (nftables); the routing engine
       identifies the customer by source IP and rejects everyone else.
+      With Kamailio as the SIP edge (SS_KAMAILIO=yes), Kamailio owns the public
+      carrier port and this profile listens on loopback behind it: calls arrive
+      from Kamailio (the caller's address in X-SS-Src-IP), and everything this
+      profile sends goes out through Kamailio (outbound-proxy), which hides it.
     -->
     <profile name="carrier">
       <gateways>
@@ -24,11 +28,12 @@
       <settings>
         <param name="context" value="carrier"/>
         <param name="dialplan" value="XML"/>
-        <param name="sip-ip" value="$${softswitch_public_ip}"/>
+        <param name="sip-ip" value="$${carrier_sip_ip}"/>
         <param name="rtp-ip" value="$${softswitch_public_ip}"/>
-        <param name="ext-sip-ip" value="$${softswitch_public_ip}"/>
+        <param name="ext-sip-ip" value="$${carrier_sip_ip}"/>
         <param name="ext-rtp-ip" value="$${softswitch_public_ip}"/>
         <param name="sip-port" value="$${carrier_sip_port}"/>
+        @SS_FS_EDGE_PROXY_PARAM@
         <param name="username" value="softswitch"/>
         <param name="user-agent-string" value="Junction"/>
 

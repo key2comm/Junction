@@ -291,6 +291,23 @@ class RoutingSetupTest extends TestCase
         $this->assertSame([true, true, 'acme.example', 'PCMU,G729'], [$row->send_rpid, $row->send_pai, $row->cid_host, $row->codecs]);
     }
 
+    public function test_behind_kamailio_a_gateway_outbound_proxy_is_passed_to_kamailio(): void
+    {
+        config(['softswitch.edge' => true]);
+        $sync = app(\App\Services\Freeswitch\GatewaySync::class);
+        $gateway = Gateway::factory()->create(['outbound_proxy' => '198.51.100.9:5070']);
+        $xml = $sync->render($gateway);
+        // FreeSWITCH sends everything to Kamailio, which relays this gateway's calls via the proxy.
+        $this->assertStringNotContainsString('"outbound-proxy"', $xml);
+        $this->assertStringContainsString('<variable name="sip_h_X-SS-Proxy" value="sip:198.51.100.9:5070" direction="outbound"/>', $xml);
+
+        // Trunks sending from the PBX port don't go through Kamailio.
+        $gateway->update(['source_port' => 'pbx']);
+        $xml = $sync->render($gateway->fresh());
+        $this->assertStringContainsString('"outbound-proxy" value="198.51.100.9:5070"', $xml);
+        $this->assertStringNotContainsString('X-SS-Proxy', $xml);
+    }
+
     public function test_routing_plan_routes_can_be_added_toggled_and_removed(): void
     {
         $this->actingAs($this->admin)->post(route('routing-plans.store'), ['name' => 'Standard', 'mode' => 'lcr', 'max_attempts' => 3])->assertSessionHasNoErrors();
