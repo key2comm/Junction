@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.5.0 (2026-12-07)
 
 ### Added
 - **Kamailio as the SIP edge for carrier traffic.** Customers and vendors now talk only to Kamailio, on the same carrier port as before (5080), and FreeSWITCH moves behind it on loopback. Routing, rates, failover, STIR/SHAKEN and call records work exactly as before; carriers see the same address and port, so **nothing changes on their side**. What's new:
