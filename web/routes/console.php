@@ -23,6 +23,8 @@ Schedule::call(function () {
         "DELETE FROM active_calls WHERE created_at < now() - make_interval(secs => ?)",
         [config('softswitch.max_call_duration') + 600],
     );
+    // International fraud cap: only the last hour's calls count.
+    DB::delete("DELETE FROM intl_cap_calls WHERE started_at < now() - interval '2 hours'");
 })->name('softswitch:expire-reservations')->everyFiveMinutes();
 
 // Follow vendor hostnames whose IPs change, and repair any drift.

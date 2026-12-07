@@ -41,6 +41,8 @@ function M.new(session)
     blocked_number       = "403 Forbidden",
     destination_not_allowed = "403 Forbidden",
     insufficient_funds   = "402 Payment Required",
+    intl_call_cap        = "403 Forbidden",
+    intl_spend_cap       = "403 Forbidden",
     no_sell_rate         = "503 Service Unavailable",
     no_routing_plan      = "503 Service Unavailable",
     no_route             = "503 Service Unavailable",

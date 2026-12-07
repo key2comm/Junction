@@ -55,6 +55,8 @@ type Account = {
     notes: string | null;
     dialing_scope: 'nanp' | 'international' | 'countries';
     dialing_country_names: string[];
+    intl_max_calls_hour: number | null;
+    intl_max_spend_hour: string | null;
     sell_rate_deck: { id: number; name: string } | null;
     routing_plan: { id: number; name: string } | null;
 };
@@ -178,6 +180,15 @@ const select = 'form-select w-auto';
                         </template>
                         <template v-else>Canada and USA only</template>
                     </dd>
+                    <template v-if="account.dialing_scope !== 'nanp' && (account.intl_max_calls_hour !== null || account.intl_max_spend_hour !== null)">
+                        <dt class="text-secondary">International cap</dt>
+                        <dd>
+                            <template v-if="account.intl_max_calls_hour !== null">{{ account.intl_max_calls_hour }} calls</template>
+                            <template v-if="account.intl_max_calls_hour !== null && account.intl_max_spend_hour !== null">, </template>
+                            <template v-if="account.intl_max_spend_hour !== null">{{ Number(account.intl_max_spend_hour).toFixed(2) }} {{ account.currency }}</template>
+                            per hour
+                        </dd>
+                    </template>
                 </dl>
             </section>
 

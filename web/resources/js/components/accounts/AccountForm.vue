@@ -49,6 +49,8 @@ export type AccountFormValues = {
     tax_region: string | null;
     dialing_scope: DialingScope;
     dialing_countries: string[];
+    intl_max_calls_hour: number | null;
+    intl_max_spend_hour: string | null;
     stir_attest: 'A' | 'B' | 'C' | null;
     stir_verify: 'off' | 'record' | 'reject';
     // Carriers
@@ -244,6 +246,27 @@ const isNew = !props.account || !('id' in props.account);
             </div>
 
             <DialingRules :countries="options.countries" :scope="v.dialing_scope" :selected="v.dialing_countries" :errors="errors" />
+
+            <div class="ss-span-sm-2">
+                <h3 class="fw-semibold mb-1">International fraud cap</h3>
+                <p class="small text-secondary mb-0">
+                    Limits calls outside Canada and the USA in any hour; more are refused (403) and a fraud alert opens.
+                    A call is cut off when it alone would reach the spend limit. Leave empty for no limit.
+                </p>
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="intl_max_calls_hour">International calls per hour</Label>
+                <Input id="intl_max_calls_hour" name="intl_max_calls_hour" type="number" min="0" :default-value="v.intl_max_calls_hour ?? ''" placeholder="No limit" />
+                <InputError :message="errors.intl_max_calls_hour" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="intl_max_spend_hour">International spend per hour</Label>
+                <Input id="intl_max_spend_hour" name="intl_max_spend_hour" type="number" step="0.01" min="0" :default-value="v.intl_max_spend_hour ?? ''" placeholder="No limit" />
+                <p class="small text-secondary mb-0">In the account's currency, at its tariff's prices.</p>
+                <InputError :message="errors.intl_max_spend_hour" />
+            </div>
 
             <template v-if="options.stir">
                 <div class="ss-grid gap-2">

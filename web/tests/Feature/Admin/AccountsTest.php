@@ -122,6 +122,23 @@ class AccountsTest extends TestCase
         $this->actingAs($this->admin)
             ->put(route('accounts.update', $account), $this->validAccount(['dialing_scope' => 'international']))
             ->assertSessionHasNoErrors();
+
+        // The international fraud cap: empty means no limit.
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['dialing_scope' => 'international',
+                'intl_max_calls_hour' => '20', 'intl_max_spend_hour' => '50']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame([20, '50.0000'], [$account->fresh()->intl_max_calls_hour, $account->fresh()->intl_max_spend_hour]);
+        $this->actingAs($this->admin)->get(route('accounts.show', $account))
+            ->assertInertia(fn (Assert $page) => $page->where('account.intl_max_calls_hour', 20));
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['dialing_scope' => 'international',
+                'intl_max_calls_hour' => '', 'intl_max_spend_hour' => '-1']))
+            ->assertSessionHasErrors('intl_max_spend_hour');
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['dialing_scope' => 'international', 'intl_max_calls_hour' => '']))
+            ->assertSessionHasNoErrors();
+        $this->assertNull($account->fresh()->intl_max_calls_hour);
         $account->refresh();
         $this->assertSame('international', $account->dialing_scope);
         $this->assertSame([], $account->dialing_countries);

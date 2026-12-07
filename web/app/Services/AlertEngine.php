@@ -29,6 +29,8 @@ class AlertEngine
             'help' => 'A customer with history calls {count} or more destination prefixes in an hour that they never called in the previous 30 days.'],
         'high_cost_burst' => ['label' => 'High-cost burst', 'kind' => 'fraud', 'severity' => 'critical',
             'help' => '{count} or more calls in 15 minutes to destinations selling at {rate}/min or more.'],
+        'intl_cap_reached' => ['label' => 'International cap reached', 'kind' => 'fraud', 'severity' => 'critical',
+            'help' => "{count} or more of a customer's calls refused within {minutes} minutes because they reached their international calls or spend per hour (Accounts → Dialing rules)."],
         'short_call_pattern' => ['label' => 'Short-call pattern', 'kind' => 'fraud', 'severity' => 'warning',
             'help' => '{count} or more answered calls of {max_seconds} seconds or less to the same number within an hour.'],
         'vendor_asr_low' => ['label' => 'Carrier ASR low', 'kind' => 'operational', 'severity' => 'warning',
@@ -255,24 +257,37 @@ class AlertEngine
         return $this->refused('no_sell_rate', 503, $p);
     }
 
-    /** Customers with calls refused for $reason in the last {minutes}: one alert each, listing the numbers. */
-    private function refused(string $reason, int $sip, array $p): array
+    private function checkIntlCapReached(array $p): array
     {
+        return $this->refused(['intl_call_cap', 'intl_spend_cap'], 403, $p, 'intl_cap_reached');
+    }
+
+    /**
+     * Customers with calls refused for $reason (or any of them) in the last
+     * {minutes}: one alert each, listing the numbers.
+     *
+     * @param  string|list<string>  $reason
+     */
+    private function refused(string|array $reason, int $sip, array $p, ?string $type = null): array
+    {
+        $reasons = (array) $reason;
+        $type ??= $reasons[0];
         $minutes = max(1, (int) ($p['minutes'] ?? 15));
         $rows = DB::select(<<<'SQL'
             SELECT customer_account_id AS id, count(*) AS n, max(started_at) AS last_at,
-                   (array_agg(DISTINCT coalesce(destination, callee)))[1:10] AS numbers, count(DISTINCT coalesce(destination, callee)) AS distinct_numbers
+                   (array_agg(DISTINCT coalesce(destination, callee)))[1:10] AS numbers, count(DISTINCT coalesce(destination, callee)) AS distinct_numbers,
+                   (array_agg(DISTINCT hangup_cause))[1] AS reason
             FROM cdrs
-            WHERE started_at >= now() - make_interval(mins => ?) AND hangup_cause = ? AND customer_account_id IS NOT NULL
+            WHERE started_at >= now() - make_interval(mins => ?) AND hangup_cause = ANY (?::text[]) AND customer_account_id IS NOT NULL
               AND customer_account_id <> ALL (?::bigint[])
             GROUP BY customer_account_id
             HAVING count(*) >= ?
-        SQL, [$minutes, $reason, '{'.implode(',', $this->excluded()).'}', max(1, (int) ($p['count'] ?? 1))]);
+        SQL, [$minutes, '{'.implode(',', $reasons).'}', '{'.implode(',', $this->excluded()).'}', max(1, (int) ($p['count'] ?? 1))]);
 
-        return array_map(fn ($r) => ['key' => "{$reason}:{$r->id}", 'account_id' => $r->id,
-            'title' => sprintf('%s: %d call(s) refused with %d %s in the last %d minutes', $this->code($r->id), $r->n, $sip, $reason, $minutes),
+        return array_map(fn ($r) => ['key' => "{$type}:{$r->id}", 'account_id' => $r->id,
+            'title' => sprintf('%s: %d call(s) refused with %d %s in the last %d minutes', $this->code($r->id), $r->n, $sip, $r->reason, $minutes),
             'details' => [
-                'reason' => Router::REASONS[$reason] ?? $reason,
+                'reason' => Router::REASONS[$r->reason] ?? $r->reason,
                 'calls' => (int) $r->n,
                 'numbers' => array_values(array_filter(explode(',', trim((string) $r->numbers, '{}')))),
                 'distinct_numbers' => (int) $r->distinct_numbers,

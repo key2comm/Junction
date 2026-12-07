@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
     'name', 'code', 'is_customer', 'is_vendor', 'status', 'currency', 'billing_type',
     'credit_limit', 'low_balance_threshold', 'timezone', 'billing_email', 'noc_email', 'sell_rate_deck_id',
     'routing_plan_id', 'max_channels', 'max_cps', 'notes', 'dialing_scope', 'dialing_countries', 'billing_profile_id', 'tax_region',
+    'intl_max_calls_hour', 'intl_max_spend_hour',
     'stir_attest', 'stir_verify',
 ])]
 class Account extends Model
@@ -52,6 +53,8 @@ class Account extends Model
             'max_channels' => 'integer',
             'max_cps' => 'decimal:2',
             'dialing_countries' => 'array',
+            'intl_max_calls_hour' => 'integer',
+            'intl_max_spend_hour' => 'decimal:4',
         ];
     }
 

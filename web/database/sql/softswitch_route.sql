@@ -7,8 +7,10 @@
 --
 -- Reject reasons: unknown_customer, account_inactive, invalid_number,
 -- blocked_destination, no_sell_rate, no_routing_plan, insufficient_funds,
--- no_route, negative_margin, and the dialing-rule and blocked-number reasons
--- below. When p_uuid is given and the call is routable, its funds are reserved.
+-- no_route, negative_margin, intl_call_cap, intl_spend_cap, and the
+-- dialing-rule and blocked-number reasons below. When p_uuid is given and the
+-- call is routable, its funds are reserved (and an international call to a
+-- capped account is recorded in intl_cap_calls).
 CREATE OR REPLACE FUNCTION softswitch_route(
     p_account_id bigint,
     p_number text,
@@ -32,6 +34,11 @@ DECLARE
     prof billing_profiles%ROWTYPE;
     covered boolean := false;
     used bigint;
+    intl_capped boolean;
+    cap_calls bigint;
+    cap_spent numeric;
+    cap_left numeric;
+    cap_dur integer;
 BEGIN
     SELECT * INTO acct FROM accounts WHERE id = p_account_id;
     IF NOT FOUND OR NOT acct.is_customer THEN
@@ -116,7 +123,10 @@ BEGIN
     -- Funds (only when the built-in billing is on). Serialise per account
     -- while reserving so two calls can't both see the same balance.
     billing := softswitch_billing_enabled();
-    IF billing AND p_uuid IS NOT NULL THEN
+    -- International fraud cap (Accounts → Dialing rules): calls outside Canada/USA.
+    intl_capped := (acct.intl_max_calls_hour IS NOT NULL OR acct.intl_max_spend_hour IS NOT NULL)
+        AND coalesce(dest_country, softswitch_dial_country(num)) IS DISTINCT FROM 'NANP';
+    IF (billing OR intl_capped) AND p_uuid IS NOT NULL THEN
         PERFORM pg_advisory_xact_lock(1936092008, acct.id::integer);
     END IF;
     IF billing THEN
@@ -140,6 +150,36 @@ BEGIN
         -- Only whole billing increments are affordable.
         maxdur := sell.initial_increment + ((maxdur - sell.initial_increment) / sell.increment) * sell.increment;
         maxdur := least(maxdur, p_max_duration);
+    END IF;
+
+    -- The cap counts the international calls routed in the last hour, and
+    -- their spend: the sell cost of finished calls, and for calls still up,
+    -- their cost so far. A call is cut off where it alone would reach the
+    -- spend cap (calls up at the same time can together go past it).
+    IF intl_capped THEN
+        SELECT count(*), coalesce(sum(coalesce(c.spent, c.connect_fee
+                   + c.rate * least(greatest(extract(epoch FROM p_at - c.started_at), 0), c.max_duration) / 60)), 0)
+        INTO cap_calls, cap_spent
+        FROM intl_cap_calls c
+        WHERE c.account_id = acct.id AND c.started_at > p_at - interval '1 hour' AND c.started_at <= p_at
+          AND c.uuid IS DISTINCT FROM p_uuid;
+        IF cap_calls >= acct.intl_max_calls_hour THEN
+            r.status := 'reject'; r.reason := 'intl_call_cap'; RETURN NEXT r; RETURN;
+        END IF;
+        IF acct.intl_max_spend_hour IS NOT NULL THEN
+            cap_left := acct.intl_max_spend_hour - cap_spent;
+            IF cap_left <= 0 OR cap_left < sell.connect_fee THEN
+                r.status := 'reject'; r.reason := 'intl_spend_cap'; RETURN NEXT r; RETURN;
+            END IF;
+            IF sell.rate > 0 THEN
+                cap_dur := least(floor((cap_left - sell.connect_fee) * 60 / sell.rate), p_max_duration);
+                IF cap_dur < sell.initial_increment THEN
+                    r.status := 'reject'; r.reason := 'intl_spend_cap'; RETURN NEXT r; RETURN;
+                END IF;
+                cap_dur := sell.initial_increment + ((cap_dur - sell.initial_increment) / sell.increment) * sell.increment;
+                maxdur := least(maxdur, cap_dur);
+            END IF;
+        END IF;
     END IF;
     r.max_duration := maxdur;
 
@@ -223,6 +263,12 @@ BEGIN
             INSERT INTO active_calls (uuid, account_id, reserved, max_duration)
             VALUES (p_uuid, acct.id, CASE WHEN billing AND NOT covered THEN sell.connect_fee + sell.rate * maxdur / 60 ELSE 0 END, maxdur)
             ON CONFLICT (uuid) DO UPDATE SET reserved = EXCLUDED.reserved, max_duration = EXCLUDED.max_duration;
+            IF intl_capped THEN
+                INSERT INTO intl_cap_calls (uuid, account_id, started_at, connect_fee, rate, max_duration)
+                VALUES (p_uuid, acct.id, p_at, sell.connect_fee, sell.rate, maxdur)
+                ON CONFLICT (uuid) DO UPDATE SET started_at = EXCLUDED.started_at, connect_fee = EXCLUDED.connect_fee,
+                    rate = EXCLUDED.rate, max_duration = EXCLUDED.max_duration, spent = NULL;
+            END IF;
         END IF;
         RETURN;
     END IF;

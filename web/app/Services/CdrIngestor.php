@@ -137,6 +137,8 @@ class CdrIngestor
             [$included, $sellCost] = app(IncludedMinutes::class)->rate($cdr, $sellRate, $billsec);
             $cdr->forceFill(['included_seconds' => $included, 'sell_cost' => $sellCost]);
             $cdr->save();
+            // International fraud cap: the call now counts at what it really cost.
+            DB::update('UPDATE intl_cap_calls SET spent = ? WHERE uuid = ?::uuid', [$sellCost ?? 0, $uuid]);
 
             $cdr->attemptLog()->delete();
             foreach (array_values($attempts) as $i => $a) {
