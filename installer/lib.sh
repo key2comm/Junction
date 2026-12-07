@@ -80,6 +80,59 @@ resolve_defaults() {
 		*) die "SS_HA_ROLE must be empty, primary or standby (got '$SS_HA_ROLE')" ;;
 	esac
 	ha_standby() { [ "$SS_HA_ROLE" = standby ]; }
+
+	# Media nodes: more FreeSWITCH servers behind this server's Kamailio. On the
+	# main server SS_MEDIA_NODES lists them; on a media node SS_MAIN_SERVER (from
+	# /etc/softswitch/media-node.conf, which the main server writes) names the main one.
+	: "${SS_MEDIA_NODES:=}" "${SS_MAIN_SERVER:=}" "${SS_PRIVATE_IP:=}"
+	local ip_re='^[0-9]{1,3}(\.[0-9]{1,3}){3}$' n
+	for n in $SS_MEDIA_NODES; do
+		[[ "$n" =~ $ip_re ]] || die "SS_MEDIA_NODES must list IPv4 addresses (got '$n')"
+	done
+	# The address the main server and its media nodes reach each other on.
+	private_ip_towards() { ip -4 route get "$1" 2>/dev/null | awk '!f{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); f=1}}'; }
+	SS_EDGE_PUBLIC_IP="${SS_EDGE_PUBLIC_IP:-$SS_PUBLIC_IP}"
+	SS_FS_DB_CONN="hostaddr=127.0.0.1"
+	SS_FS_APP_HOST=127.0.0.1
+	SS_FS_ESL_IP=127.0.0.1
+	SS_FS_ESL_ALLOW="<!-- (this server's own FreeSWITCH: loopback only) -->"
+	SS_FS_MEDIA_NODE=false
+	SS_NODES_FW_RULE="# (no media nodes)"
+	SS_EDGE_NODES_DEFINE="# (no media nodes)"
+	SS_NGINX_NODES_LISTEN="# (no media nodes)"
+	SS_NGINX_NODES_ALLOW="# (no media nodes)"
+	if [ -n "$SS_MAIN_SERVER" ]; then
+		[[ "$SS_MAIN_SERVER" =~ $ip_re ]] || die "SS_MAIN_SERVER must be the main server's IPv4 address (got '$SS_MAIN_SERVER')"
+		[ -z "$SS_MEDIA_NODES" ] || die "a media node can't have media nodes of its own (SS_MEDIA_NODES)"
+		[ -z "$SS_HA_ROLE" ] || die "a media node can't also be a high-availability server (SS_HA_ROLE)"
+		[ "$SS_KAMAILIO" = yes ] || die "a media node works behind the main server's Kamailio (SS_KAMAILIO=yes)"
+		[ -n "$SS_PRIVATE_IP" ] || SS_PRIVATE_IP="$(private_ip_towards "$SS_MAIN_SERVER")"
+		[[ "$SS_PRIVATE_IP" =~ $ip_re ]] || die "could not tell which address reaches $SS_MAIN_SERVER; set SS_PRIVATE_IP"
+		# Calls come from the main server's Kamailio to the carrier profile on the
+		# private address, and everything the node sends goes out through it.
+		SS_FS_CARRIER_IP="$SS_PRIVATE_IP"
+		SS_FS_EDGE_IP="$SS_MAIN_SERVER"
+		SS_FS_EDGE_PROXY_PARAM="<param name=\"outbound-proxy\" value=\"sip:$SS_MAIN_SERVER:$SS_EDGE_PORT\"/>"
+		# The main server's database (over TLS) and call record endpoint.
+		SS_FS_DB_CONN="hostaddr=$SS_MAIN_SERVER sslmode=require"
+		SS_FS_APP_HOST="$SS_MAIN_SERVER"
+		# The main server's scheduler reads calls and health over the event socket.
+		SS_FS_ESL_IP=0.0.0.0
+		SS_FS_ESL_ALLOW="<node type=\"allow\" cidr=\"$SS_MAIN_SERVER/32\"/>"
+		SS_FS_MEDIA_NODE=true
+	elif [ -n "$SS_MEDIA_NODES" ]; then
+		[ "$SS_KAMAILIO" = yes ] || die "media nodes work behind Kamailio: set SS_KAMAILIO=yes (or empty SS_MEDIA_NODES)"
+		set -- $SS_MEDIA_NODES
+		[ -n "$SS_PRIVATE_IP" ] || SS_PRIVATE_IP="$(private_ip_towards "$1")"
+		[[ "$SS_PRIVATE_IP" =~ $ip_re ]] || die "could not tell which address reaches $1; set SS_PRIVATE_IP"
+		local list; list="$(printf '%s, ' $SS_MEDIA_NODES)"; list="{ ${list%, } }"
+		# The media nodes reach the database, the call record endpoint and Kamailio's core side.
+		SS_NODES_FW_RULE="ip saddr $list tcp dport { 5432, 8008, $SS_EDGE_PORT } accept; ip saddr $list udp dport $SS_EDGE_PORT accept"
+		SS_EDGE_NODES_DEFINE="#!define WITH_MEDIA_NODES"
+		SS_NGINX_NODES_LISTEN="listen $SS_PRIVATE_IP:8008;"
+		SS_NGINX_NODES_ALLOW="allow 127.0.0.1; $(printf 'allow %s; ' $SS_MEDIA_NODES)deny all;"
+	fi
+	media_node() { [ -n "$SS_MAIN_SERVER" ]; }
 	for v in $(compgen -v SS_); do export "${v?}"; done
 }
 
@@ -96,6 +149,11 @@ show_settings() {
 	fi
 	info "RTP range:   $SS_RTP_START-$SS_RTP_END"
 	info "Carrier IPs: ${SS_CARRIER_IPS:-(none yet)}"
+	if [ -n "$SS_MAIN_SERVER" ]; then
+		info "Media node:  FreeSWITCH only, behind the main server $SS_MAIN_SERVER (this server: $SS_PRIVATE_IP)"
+	elif [ -n "$SS_MEDIA_NODES" ]; then
+		info "Media nodes: $SS_MEDIA_NODES (reaching this server at $SS_PRIVATE_IP)"
+	fi
 	case "$SS_HA_ROLE" in
 		primary) info "HA:          main server; backup at $SS_HA_PEER" ;;
 		standby) info "HA:          backup of the main server at $SS_HA_PEER" ;;
@@ -123,7 +181,13 @@ render() {
 # secret NAME - print a persistent random secret, creating it on first use.
 # Stored in /etc/softswitch/secrets (root only). Never in the repo.
 secret() {
-	local name="$1" f=/etc/softswitch/secrets val
+	local name="$1" f=/etc/softswitch/secrets val shared="SS_SHARED_$1"
+	# A media node uses the main server's (from media-node.conf): never one of its own.
+	if [ -n "${SS_MAIN_SERVER:-}" ]; then
+		[ -n "${!shared:-}" ] || die "$name is missing from /etc/softswitch/media-node.conf (copy the file again from the main server)"
+		printf '%s' "${!shared}"
+		return
+	fi
 	install -d -m 0750 /etc/softswitch
 	[ -f "$f" ] || install -m 0600 /dev/null "$f"
 	val="$(sed -n "s/^${name}=//p" "$f" | awk 'NR==1')"

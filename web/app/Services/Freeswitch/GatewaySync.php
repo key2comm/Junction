@@ -18,6 +18,9 @@ use Throwable;
  * changes: changed or removed gateways are unloaded (killgw) and the profile
  * is rescanned. Unchanged gateways are left alone, so live calls on them are
  * not disturbed.
+ *
+ * The carrier profile's gateways are also published for media nodes
+ * (MediaNodeFiles), without registration: only this server registers with vendors.
  */
 class GatewaySync
 {
@@ -50,9 +53,14 @@ class GatewaySync
         $gateways = Gateway::query()->where('enabled', true)
             ->whereHas('trunk', fn ($q) => $q->where('enabled', true))
             ->orderBy('name')->get();
+        $nodeFiles = [];
         foreach ($gateways as $gateway) {
             $wanted["{$this->dir($gateway->source_port ?? 'carrier')}/{$gateway->name}.xml"] = $this->render($gateway);
+            if (($gateway->source_port ?? 'carrier') === 'carrier') {
+                $nodeFiles["{$gateway->name}.xml"] = $this->render($gateway, mediaNode: true);
+            }
         }
+        MediaNodeFiles::publish('gateway', $nodeFiles);
 
         $written = $removed = [];
         $touched = []; // profile => gateway names to unload
@@ -125,8 +133,10 @@ class GatewaySync
         return self::PROFILE;
     }
 
-    public function render(Gateway $gateway): string
+    /** $mediaNode: the copy a media node uses (never registers: this server's gateway does). */
+    public function render(Gateway $gateway, bool $mediaNode = false): string
     {
+        $register = $gateway->register && ! $mediaNode;
         $e = fn ($value) => htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES);
         $endpoint = "{$gateway->host}:{$gateway->port}";
         $transport = $gateway->transport ?? Transport::Udp;
@@ -135,7 +145,7 @@ class GatewaySync
         $params = [
             'realm' => $endpoint,
             'proxy' => $proxy,
-            'register' => $gateway->register ? 'true' : 'false',
+            'register' => $register ? 'true' : 'false',
             'register-transport' => $transport->value,
             'username' => $gateway->username ?: 'softswitch',
             'password' => $gateway->password ?: 'unused',
@@ -143,7 +153,7 @@ class GatewaySync
             'caller-id-in-from' => 'true',
             'retry-seconds' => '30',
         ];
-        if ($gateway->register) {
+        if ($register) {
             $params['expire-seconds'] = '600';
         }
         // Advanced: a fixed From user (the caller ID then travels in RPID/PAI), From domain, outbound proxy.

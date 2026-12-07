@@ -10,6 +10,7 @@ use App\Models\Gateway;
 use App\Models\Trunk;
 use App\Models\User;
 use App\Services\Freeswitch\EventSocket;
+use App\Services\Freeswitch\FreeswitchNodes;
 use App\Services\LiveCalls;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -151,6 +152,60 @@ class LiveCallsTest extends TestCase
         $esl->shouldReceive('api')->with('show channels as json')->andReturn('{"row_count":0}');
 
         (new HangupCall(self::A))->handle($esl, new LiveCalls($esl));
+        $this->assertSame([], LiveCalls::snapshot()['calls']);
+    }
+
+    /** FreeswitchNodes whose media nodes are the given sockets (by address). */
+    private function nodes(EventSocket $main, array $media): FreeswitchNodes
+    {
+        config(['softswitch.media_nodes' => array_keys($media)]);
+
+        return new class($main, $media) extends FreeswitchNodes
+        {
+            public function __construct(EventSocket $main, private array $media)
+            {
+                parent::__construct($main);
+            }
+
+            public function socket(string $ip): EventSocket
+            {
+                return $this->media[$ip];
+            }
+        };
+    }
+
+    public function test_calls_on_media_nodes_are_listed_and_a_node_that_does_not_answer_is_left_out(): void
+    {
+        $main = Mockery::mock(EventSocket::class);
+        $main->shouldReceive('api')->with('show channels as json')->andReturn('{"row_count":0}');
+        $silent = Mockery::mock(EventSocket::class);
+        $silent->shouldReceive('api')->andThrow(new \RuntimeException('Cannot reach FreeSWITCH event socket: timed out'));
+
+        $snapshot = (new LiveCalls($main, $this->nodes($main, ['192.0.2.21' => $this->fakeSwitch(), '192.0.2.22' => $silent])))->refresh();
+
+        $this->assertCount(3, $snapshot['calls']);
+        $this->assertSame(['192.0.2.21'], array_values(array_unique(array_column($snapshot['calls'], 'node'))));
+        $this->assertSame('Primary', $snapshot['calls'][0]['gateway']);
+    }
+
+    public function test_this_servers_calls_have_no_node(): void
+    {
+        $snapshot = (new LiveCalls($this->fakeSwitch()))->refresh();
+
+        $this->assertSame([null], array_values(array_unique(array_column($snapshot['calls'], 'node'))));
+    }
+
+    public function test_hangup_finds_the_call_on_a_media_node(): void
+    {
+        $main = Mockery::mock(EventSocket::class);
+        $main->shouldReceive('api')->with('uuid_kill '.self::A.' NORMAL_CLEARING')->once()->andReturn('-ERR No such channel!');
+        $main->shouldReceive('api')->with('show channels as json')->andReturn('{"row_count":0}');
+        $node = Mockery::mock(EventSocket::class);
+        $node->shouldReceive('api')->with('uuid_kill '.self::A.' NORMAL_CLEARING')->once()->andReturn('+OK');
+        $node->shouldReceive('api')->with('show channels as json')->andReturn('{"row_count":0}');
+        $nodes = $this->nodes($main, ['192.0.2.21' => $node]);
+
+        (new HangupCall(self::A))->handle($main, new LiveCalls($main, $nodes), $nodes);
         $this->assertSame([], LiveCalls::snapshot()['calls']);
     }
 

@@ -2,5 +2,7 @@
   <settings>
     <!-- Lua package.path: lets the call scripts require "softswitch.util" etc. -->
     <param name="script-directory" value="$${script_dir}/?.lua"/>
+    <!-- On a media node: keep the gateway files in step with the main server's (does nothing elsewhere). -->
+    <param name="startup-script" value="softswitch/node_sync.lua"/>
   </settings>
 </configuration>

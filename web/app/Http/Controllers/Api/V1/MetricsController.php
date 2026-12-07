@@ -69,6 +69,13 @@ class MetricsController extends Controller
                     $this->metric('junction_freeswitch_profile_up', 'gauge', 'SIP profile running (1) or not (0).', $state === 'RUNNING' ? 1 : 0, ['profile' => $profile]);
                 }
             }
+            // Media nodes (more FreeSWITCH servers behind Kamailio).
+            foreach ($fast['nodes'] ?? [] as $ip => $node) {
+                $this->metric('junction_media_node_up', 'gauge', "A media node's FreeSWITCH answering (1) or not (0).", $node['up'] ? 1 : 0, ['node' => $ip]);
+                if ($node['up']) {
+                    $this->metric('junction_media_node_sessions', 'gauge', 'Active call legs on a media node.', $node['sessions'], ['node' => $ip]);
+                }
+            }
         }
 
         // Active calls (customer calls in progress), live.

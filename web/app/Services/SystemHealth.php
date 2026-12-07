@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Backup;
 use App\Services\Freeswitch\EventSocket;
+use App\Services\Freeswitch\FreeswitchNodes;
 use App\Support\BackupSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -16,8 +17,9 @@ use Throwable;
  *
  * The scheduler does the reading, because php-fpm can't talk to FreeSWITCH or
  * open network connections (SELinux):
- *  - sample(), every 15 seconds: CPU, memory, disk, network, FreeSWITCH, and
- *    Kamailio (the SIP edge) answering on the carrier port.
+ *  - sample(), every 15 seconds: CPU, memory, disk, network, FreeSWITCH,
+ *    Kamailio (the SIP edge) answering on the carrier port, and each media
+ *    node's FreeSWITCH (over its event socket).
  *  - check(), every minute: the queue, call records waiting to be saved,
  *    backups, the certificate, the monthly call record tables, database size.
  * Pages, alerts and metrics only read the cached results. If the readings
@@ -37,7 +39,12 @@ class SystemHealth
     /** Readings older than this mean the scheduler isn't running. */
     public const STALE_SECONDS = 180;
 
-    public function __construct(private SystemStats $stats, private EventSocket $esl, private SipProbe $sip) {}
+    private FreeswitchNodes $nodes;
+
+    public function __construct(private SystemStats $stats, private EventSocket $esl, private SipProbe $sip, ?FreeswitchNodes $nodes = null)
+    {
+        $this->nodes = $nodes ?? new FreeswitchNodes($esl);
+    }
 
     // --- readings (scheduler) ---
 
@@ -79,6 +86,13 @@ class SystemHealth
         if ($kamailio !== null) {
             $kamailio['down_since'] = $kamailio['up'] ? null : ($previous['kamailio']['down_since'] ?? now()->toIso8601String());
         }
+        // Media nodes: each one's FreeSWITCH, the same reading as this server's.
+        $nodes = [];
+        foreach (FreeswitchNodes::media() as $ip) {
+            $node = $this->freeswitch($this->nodes->socket($ip));
+            $node['down_since'] = $node['up'] ? null : ($previous['nodes'][$ip]['down_since'] ?? now()->toIso8601String());
+            $nodes[$ip] = $node;
+        }
 
         $sample = [
             'at' => now()->toIso8601String(),
@@ -93,17 +107,18 @@ class SystemHealth
             'network' => $network,
             'freeswitch' => $freeswitch,
             'kamailio' => $kamailio,
+            'nodes' => $nodes,
         ];
         Cache::put(self::FAST, $sample, now()->addDay());
 
         return $sample;
     }
 
-    /** @return array<string, mixed> FreeSWITCH's own status, or up=false */
-    public function freeswitch(): array
+    /** @return array<string, mixed> FreeSWITCH's own status (this server's, or a media node's), or up=false */
+    public function freeswitch(?EventSocket $esl = null): array
     {
         try {
-            [$status, $sofia] = $this->esl->apiMany(['status', 'sofia status'], 3.0);
+            [$status, $sofia] = ($esl ?? $this->esl)->apiMany(['status', 'sofia status'], 3.0);
         } catch (Throwable $e) {
             return ['up' => false, 'error' => $e->getMessage()];
         }
@@ -395,6 +410,25 @@ class SystemHealth
                     'edge_down', $alert, ['error' => $kam['error'] ?? null]);
             } else {
                 $add('kamailio', 'SIP edge (Kamailio)', 'ok', sprintf('Answering on the carrier port in %d ms.', (int) ($kam['ms'] ?? 0)), 'edge_down');
+            }
+        }
+
+        // Media nodes: their FreeSWITCH, and its carrier profile (the one calls arrive on).
+        foreach (FreeswitchNodes::media() as $ip) {
+            $node = $fast['nodes'][$ip] ?? null;
+            $label = "Media node {$ip}";
+            if (! $fastFresh || ! $node) {
+                $add("node:{$ip}", $label, 'unknown', $unknown, 'node_down');
+            } elseif (! $node['up']) {
+                $down = (int) CarbonImmutable::parse($node['down_since'] ?? now())->diffInSeconds(now(), true);
+                $alert = $down >= $p('node_down', 'minutes', 2) * 60;
+                $add("node:{$ip}", $label, 'critical', 'FreeSWITCH there has not answered for '.self::duration($down).'. Kamailio stops sending it calls while it doesn\'t answer SIP; check it with  sudo systemctl status freeswitch  on the node.',
+                    'node_down', $alert, ['error' => $node['error'] ?? null]);
+            } elseif (($node['profiles']['carrier'] ?? null) !== 'RUNNING') {
+                $add("node:{$ip}", $label, 'critical', 'Its carrier SIP profile is not running, so it cannot take calls.', 'node_down', true);
+            } else {
+                $add("node:{$ip}", $label, 'ok', sprintf('Running %s, up %s, %d active call legs.', $node['version'] ?? '', self::duration((int) $node['uptime']), (int) $node['sessions']),
+                    'node_down', false, ['version' => $node['version'], 'sessions' => $node['sessions'], 'max_sessions' => $node['max_sessions']]);
             }
         }
 

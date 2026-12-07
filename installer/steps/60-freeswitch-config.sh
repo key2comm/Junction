@@ -16,6 +16,13 @@ if [ "$SS_KAMAILIO" = no ]; then
 	systemctl disable -q --now kamailio 2>/dev/null || true
 fi
 
+# A media node shares these with the main server (media-node.conf).
+if media_node; then
+	for name in FS_DB_PASSWORD ESL_PASSWORD INTERNAL_PASSWORD; do
+		shared="SS_SHARED_$name"
+		[ -n "${!shared:-}" ] || die "$name is missing from $SS_MEDIA_NODE_CONF: copy the file again from the main server"
+	done
+fi
 export SS_FS_DB_PASSWORD="$(secret FS_DB_PASSWORD)"
 export SS_ESL_PASSWORD="$(secret ESL_PASSWORD)"
 export SS_INTERNAL_PASSWORD="$(secret INTERNAL_PASSWORD)"

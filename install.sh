@@ -45,6 +45,13 @@ if [ ! -s /etc/softswitch/release-signers ] && [ -s "$SS_ROOT/release-signers" ]
 fi
 # shellcheck disable=SC1090
 . "$SS_CONFIG"
+# A media node: the main server's settings and shared secrets (it writes this
+# file; copy it here from the main server). They take precedence.
+SS_MEDIA_NODE_CONF=/etc/softswitch/media-node.conf
+if [ -f "$SS_MEDIA_NODE_CONF" ]; then
+	# shellcheck disable=SC1090
+	. "$SS_MEDIA_NODE_CONF"
+fi
 resolve_defaults
 show_settings
 

@@ -1,6 +1,13 @@
 # PostgreSQL: the shared database for the Laravel app and the FreeSWITCH
 # routing engine. Listens on localhost only, unless high availability is on:
-# then the other server (only) may connect for replication, over TLS.
+# then the other server (only) may connect for replication, over TLS. Media
+# nodes (SS_MEDIA_NODES) may connect as FreeSWITCH's role, over TLS.
+
+# A media node uses the main server's database.
+if media_node; then
+	info "Media node: uses the main server's database ($SS_MAIN_SERVER)"
+	return 0
+fi
 
 pkg_install postgresql-server postgresql-contrib
 
@@ -24,6 +31,9 @@ tmp="$(mktemp)"
 		echo "hostssl replication softswitch_repl $SS_HA_PEER/32 scram-sha-256"
 		echo "hostssl $SS_DB_NAME softswitch_repl $SS_HA_PEER/32 scram-sha-256"
 	fi
+	for node in $SS_MEDIA_NODES; do
+		echo "hostssl $SS_DB_NAME $SS_FS_DB_USER $node/32 scram-sha-256"
+	done
 	echo '# END softswitch'
 	sed '/# BEGIN softswitch/,/# END softswitch/d' "$hba"
 } > "$tmp"
@@ -69,16 +79,22 @@ psql_admin <<-SQL
 	GRANT CONNECT ON DATABASE "$SS_DB_NAME" TO "$SS_DB_USER", "$SS_FS_DB_USER";
 SQL
 
-# --- High availability: the main server (or a promoted backup) ---
-if [ -n "$SS_HA_ROLE" ]; then
-	# TLS for replication (self-signed: the SCRAM password with channel binding
-	# authenticates both ends).
+# TLS for connections from other servers (self-signed: the SCRAM password
+# authenticates the client, and only the listed servers may connect at all).
+db_tls() {
 	if [ ! -s "$pgdata/server.key" ]; then
 		openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=junction-db" \
 			-keyout "$pgdata/server.key" -out "$pgdata/server.crt" >/dev/null 2>&1 || die "could not create the database TLS certificate"
 		chown postgres:postgres "$pgdata/server.key" "$pgdata/server.crt"
 		chmod 0600 "$pgdata/server.key"
 	fi
+	psql_admin -c "ALTER SYSTEM SET ssl = 'on'"
+}
+
+# --- High availability: the main server (or a promoted backup) ---
+if [ -n "$SS_HA_ROLE" ]; then
+	# TLS for replication (the SCRAM password with channel binding authenticates both ends).
+	db_tls
 	repl_pw="$(secret REPL_PASSWORD)"
 	if [ -z "$(psql_admin -c "SELECT 1 FROM pg_roles WHERE rolname = 'softswitch_repl'")" ]; then
 		psql_admin -c "CREATE ROLE softswitch_repl REPLICATION LOGIN"
@@ -88,7 +104,6 @@ if [ -n "$SS_HA_ROLE" ]; then
 		ALTER ROLE softswitch_repl PASSWORD '$repl_pw';
 		GRANT CONNECT ON DATABASE "$SS_DB_NAME" TO softswitch_repl;
 		ALTER SYSTEM SET listen_addresses = '*';
-		ALTER SYSTEM SET ssl = 'on';
 		-- Keep enough WAL for a backup that was offline for a while to catch up.
 		ALTER SYSTEM SET wal_keep_size = '2GB';
 	SQL
@@ -105,6 +120,13 @@ if [ -n "$SS_HA_ROLE" ]; then
 			content bytea NOT NULL,
 			updated_at timestamptz NOT NULL DEFAULT now()
 		);
+	SQL
+elif [ -n "$SS_MEDIA_NODES" ]; then
+	# Media nodes: FreeSWITCH there runs the routing functions over the private network.
+	db_tls
+	psql_admin <<-SQL
+		ALTER SYSTEM SET listen_addresses = 'localhost,$SS_PRIVATE_IP';
+		ALTER SYSTEM RESET wal_keep_size;
 	SQL
 else
 	psql_admin <<-SQL

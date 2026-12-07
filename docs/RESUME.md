@@ -46,7 +46,7 @@ _Last updated: 2026-11-07. All 8 phases of `docs/PLAN.md` are done._
    - Settings → SSL certificate: Let's Encrypt (DNS already points at the server). **Needed for the web phone.**
    - Settings → Email (SMTP). For Microsoft 365, "Authenticated SMTP" may need enabling on the mailbox.
    - User menu → My account → Profile: change the default admin login (`admin@<hostname>`). The initial password is on the server: `sudo grep ADMIN_INITIAL_PASSWORD /etc/softswitch/secrets`.
-4. **Production sizing / Kamailio edge.** This server handles roughly 30–50 concurrent calls. The plan for 100–200 is in docs/PLAN.md, "Kamailio edge": stages 1 (Kamailio in front, single server, PR #37) and 2 (identification, CPS and channel limits counted in Kamailio) are done; next is stage 3 (a second FreeSWITCH node).
+4. **Production sizing / Kamailio edge.** This server handles roughly 30–50 concurrent calls. The plan for 100–200 is in docs/PLAN.md, "Kamailio edge": stages 1 (Kamailio in front, single server, PR #37), 2 (identification, CPS and channel limits counted in Kamailio, PR #38) and 3 (media nodes: more FreeSWITCH servers behind Kamailio) are done. Stage 3 is tested on theswitch with a fake node only: the next step is a real second server (README "Media nodes").
 5. **Offered but not yet requested:**
    - PBX in the REST API, and customers managing their own extensions in the portal
    - voicemail to email, voicemail list/playback in the UI, and message-waiting lights

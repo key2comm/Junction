@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Freeswitch\MediaNodeFiles;
 use App\Support\Settings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -199,6 +200,8 @@ class StirShaken
         }
         $wanted = $this->files();
         $written = $removed = 0;
+        // Media nodes sign calls too: they get the same files (MediaNodeFiles).
+        MediaNodeFiles::publish('stir', $wanted);
 
         foreach ($wanted as $rel => $contents) {
             $path = "{$dir}/{$rel}";

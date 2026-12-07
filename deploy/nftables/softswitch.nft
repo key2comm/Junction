@@ -84,6 +84,10 @@ table inet softswitch {
 		# High availability: the other server's database replication
 		@SS_HA_FW_RULE@
 
+		# Media nodes: their FreeSWITCH reaches the database, the call record
+		# endpoint and Kamailio's side facing FreeSWITCH
+		@SS_NODES_FW_RULE@
+
 		# Countries blocked, or only some allowed (the whitelist and carriers, trusted above, are never affected).
 		jump geo
 

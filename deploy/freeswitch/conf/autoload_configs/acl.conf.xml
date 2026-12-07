@@ -9,6 +9,12 @@
     <list name="carriers" default="deny">
       <X-PRE-PROCESS cmd="include" data="../acl/*.xml"/>
     </list>
+    <!-- The event socket: this server, and on a media node the main server's
+         scheduler (live calls, hang-ups, health). -->
+    <list name="esl" default="deny">
+      <node type="allow" cidr="127.0.0.1/32"/>
+      @SS_FS_ESL_ALLOW@
+    </list>
     <!-- Only the switch itself may reach the self-test profile. -->
     <list name="selftest" default="deny">
       <node type="allow" cidr="$${softswitch_public_ip}/32"/>

@@ -2,6 +2,12 @@
 # self-signed certificate so HTTPS works immediately, and the certificate
 # helper the admin UI uses to switch to Let's Encrypt.
 
+# A media node has no web admin (the main server's manages it).
+if media_node; then
+	info "Media node: no web admin"
+	return 0
+fi
+
 pkg_install nginx php-fpm php-cli php-common php-pgsql php-pdo php-mbstring \
 	php-xml php-intl php-bcmath php-opcache php-process php-gd php-pecl-zip \
 	php-sodium composer nodejs /usr/bin/npm certbot openssl unzip \
