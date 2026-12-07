@@ -109,6 +109,7 @@ class SelfTest extends Command
                 'Unknown customer is refused (403)' => fn () => $this->unknownCustomer($esl, $ip),
                 'Blocked destination is refused (403)' => fn () => $this->blocked($esl, $ip),
                 'Dialing rules refuse other countries (403)' => fn () => $this->dialingRules($esl, $ip),
+                'International cap: a call over it is refused (403)' => fn () => $this->intlCap($esl, $ip),
                 'Channel limit: a second call is refused (503)' => fn () => $this->channelLimit($esl, $ip),
                 'CPS limit: a call too soon is refused (503)' => fn () => $this->cpsLimit($esl, $ip),
                 // Funds checks only apply while the built-in billing is on (Settings → Billing).
@@ -323,6 +324,30 @@ class SelfTest extends Command
         $this->check($cdr->attempts === 0, 'a carrier was tried');
 
         return '403, reason destination_not_allowed';
+    }
+
+    private function intlCap(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        // The test number (990...) is in no country, so it counts as international.
+        $customer = $this->f['customer'];
+        DB::table('intl_cap_calls')->where('account_id', $customer->id)->delete();
+        $customer->forceFill(['intl_max_calls_hour' => 1])->saveQuietly();
+        try {
+            $first = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 1, expectAnswer: true);
+            $second = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+            $spent = DB::table('intl_cap_calls')->where('uuid', $first->uuid)->value('spent');
+        } finally {
+            $customer->forceFill(['intl_max_calls_hour' => null])->saveQuietly();
+            DB::table('intl_cap_calls')->where('account_id', $customer->id)->delete();
+        }
+        $this->check($spent !== null && bccomp((string) $spent, (string) $first->sell_cost, 6) === 0,
+            "the first call counts {$spent}, its sell cost is {$first->sell_cost}");
+        $this->check($second->hangup_cause === 'intl_call_cap', "reason {$second->hangup_cause}");
+        $this->check($second->sip_code === 403, "SIP {$second->sip_code}");
+        $this->check($second->attempts === 0, 'a carrier was tried');
+
+        return "first call counted at {$first->sell_cost}; second: 403, reason intl_call_cap";
     }
 
     private function noFunds(EventSocket $esl, string $ip): string

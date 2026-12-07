@@ -8,6 +8,7 @@
   - The hour is a rolling one: the international calls routed in the last 60 minutes count, at their sell cost once they've ended and at their cost so far while they're up.
   - A call is cut off where it alone would reach the spend cap. Calls up at the same time are each checked against what had been spent when they started, so together they can go past it; set a calls-per-hour cap as well to bound that.
   - The cap works whether or not the built-in billing is on.
+  - The self-test has a new scenario: with a cap of one call an hour, the second call is refused.
   - A new fraud alert rule, *International cap reached* (on by default; it can suspend the customer automatically if you turn that on), opens when a customer's calls are refused for it.
 
 ## v2.5.0 (2026-12-07)
