@@ -111,6 +111,40 @@ function M.edge_from_domain()
   return "sip_invite_domain=" .. ip
 end
 
+-- Kamailio (the SIP edge) counts channel limits across all FreeSWITCH nodes.
+-- On calls this node sends out through it, X-SS-Count names the counters
+-- ("trunk:5/30;endpoint:7/10": counter/max); Kamailio refuses a leg whose
+-- counter is full with "503 Junction Channel Limit <kind>" (trunk, customer,
+-- endpoint...). This node keeps counting too (its own calls only), so a single
+-- server behaves exactly as without Kamailio.
+M.EDGE_LIMIT_PHRASE = "Junction Channel Limit"
+
+function M.edge()
+  return (freeswitch.getGlobalVariable("softswitch_edge_ip") or "") ~= ""
+end
+
+-- counters: list of { "trunk:5", max } (max nil: not limited). The leg
+-- variable, or nil when there is nothing for Kamailio to count.
+function M.edge_count(counters)
+  if not M.edge() then return nil end
+  local items = {}
+  for _, c in ipairs(counters) do
+    local max = tonumber(c[2])
+    if max and max >= 0 and tostring(c[1]):match("^[a-z_]+:%d+$") then
+      table.insert(items, c[1] .. "/" .. math.floor(max))
+    end
+  end
+  if #items == 0 then return nil end
+  return "sip_h_X-SS-Count=" .. table.concat(items, ";")
+end
+
+-- Did Kamailio refuse the last leg because a counter was full? Its kind
+-- ("trunk", "customer", "endpoint_in"...), or nil.
+function M.edge_limited(var)
+  if var("sip_invite_failure_status") ~= "503" then return nil end
+  return (var("sip_invite_failure_phrase") or ""):match("^" .. M.EDGE_LIMIT_PHRASE .. " ([a-z_]+)$")
+end
+
 function M.lit(s)
   if s == nil then return "NULL" end
   return "'" .. tostring(s):gsub("'", "''") .. "'"

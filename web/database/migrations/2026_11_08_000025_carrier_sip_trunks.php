@@ -61,7 +61,9 @@ return new class extends Migration
             REVOKE ALL ON FUNCTION softswitch_did(text) FROM PUBLIC;
 
             -- What lcr.lua needs per SIP trunk beyond softswitch_route(): caller ID headers and the carrier's codecs.
-            CREATE OR REPLACE FUNCTION softswitch_gateway_options(p_ids bigint[])
+            -- (Dropped first: a later migration changes its columns, and migrate:fresh keeps functions.)
+            DROP FUNCTION IF EXISTS softswitch_gateway_options(bigint[]);
+            CREATE FUNCTION softswitch_gateway_options(p_ids bigint[])
             RETURNS TABLE (gateway_id bigint, send_rpid boolean, send_pai boolean, cid_host text, codecs text)
             LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
                 SELECT g.id, g.send_rpid, g.send_pai, coalesce(nullif(g.from_domain, ''), g.host)::text,

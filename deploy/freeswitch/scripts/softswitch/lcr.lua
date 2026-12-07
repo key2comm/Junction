@@ -4,8 +4,14 @@
 
     lcr.run(session, u, ctx)
       u   = util.new(session)
-      ctx = { account_id, number, max_channels, max_cps, transcode, stir_attest }
+      ctx = { account_id, number, max_channels, max_cps, transcode, stir_attest, edge_counted, counters }
       stir_attest: sign the vendor legs at this STIR/SHAKEN attestation (A/B/C; stir.lua)
+      edge_counted: Kamailio already counted this call against the customer's
+        limits when it came in (route.lua); otherwise the vendor legs ask it to
+      counters: more counters for Kamailio to count on the vendor legs
+        ({ { "endpoint_out:7", 5 }, ... }: a device's limits, device.lua)
+    Behind Kamailio (the SIP edge), the vendor legs also carry the trunk's
+    channel limit, so it holds across all FreeSWITCH nodes (util.edge_count).
 
   1. enforce the account's channel and CPS limits
   2. ask the routing engine (softswitch_route) for the vendor attempts; this
@@ -137,16 +143,24 @@ function M.run(session, u, ctx)
     if edge_from and not (o and o.has_from_domain == "t") then return edge_from end
   end
 
-  local function leg_vars(gw_id)
+  -- Behind Kamailio: what it counts on a vendor leg of trunk a.
+  local function edge_counters(a)
+    local counters = { { "trunk:" .. a.trunk_id, a.max_channels } }
+    if not ctx.edge_counted then table.insert(counters, { "customer:" .. account_id, ctx.max_channels }) end
+    for _, c in ipairs(ctx.counters or {}) do table.insert(counters, c) end
+    return util.edge_count(counters)
+  end
+
+  local function leg_vars(gw_id, a)
     local o = options[gw_id]
+    local vars = {}
+    if from_domain(o) then table.insert(vars, from_domain(o)) end
+    local count = edge_counters(a)
+    if count then table.insert(vars, count) end
     if not o then
-      local vars = {}
-      if from_domain(o) then table.insert(vars, from_domain(o)) end
       if ctx.stir_attest then table.insert(vars, "sip_stir_shaken_attest=" .. ctx.stir_attest) end
       return #vars > 0 and ("," .. table.concat(vars, ",")) or ""
     end
-    local vars = {}
-    if from_domain(o) then table.insert(vars, from_domain(o)) end
     local codecs = o.codecs or ""
     if codecs:match("^[%w%-,]+$") then table.insert(vars, "absolute_codec_string='" .. codecs .. "'") end
     local rpid, pai = o.send_rpid == "t", o.send_pai == "t"
@@ -193,13 +207,33 @@ function M.run(session, u, ctx)
         if not session:ready() then stop = true; break end
         local started = os.time()
         -- Tag the vendor leg so its own CDR (exact timings, PDD) joins this attempt.
-        local leg = "{softswitch_gateway_id=" .. gw.id .. ",softswitch_parent_uuid=" .. uuid .. ",softswitch_attempt_no=" .. (#log_rows + 1) .. "," .. u.leg_call_id() .. leg_vars(gw.id) .. "}"
+        local leg = "{softswitch_gateway_id=" .. gw.id .. ",softswitch_parent_uuid=" .. uuid .. ",softswitch_attempt_no=" .. (#log_rows + 1) .. "," .. u.leg_call_id() .. leg_vars(gw.id, a) .. "}"
+        setvar("sip_invite_failure_status", nil)
+        setvar("sip_invite_failure_phrase", nil)
         session:execute("bridge", leg .. "sofia/gateway/" .. gw.name .. "/" .. a.dial_number)
 
         local disposition = var("originate_disposition") or ""
         local cause = var("last_bridge_hangup_cause") or var("originate_failed_cause") or disposition
         local code = tonumber((var("last_bridge_proto_specific_hangup_cause") or ""):match("sip:(%d+)"))
         answered = disposition == "SUCCESS" or (tonumber(var("answer_epoch")) or 0) > 0
+
+        -- Kamailio found a counter full (calls on all FreeSWITCH nodes): the leg
+        -- never reached the carrier, so it isn't an attempt.
+        local full = not answered and util.edge_limited(var)
+        if full == "trunk" then
+          -- Like a full trunk here: skip it (all its gateways), try the next.
+          last_cause = "NORMAL_CIRCUIT_CONGESTION"
+          u.log("INFO", "trunk " .. a.trunk_id .. " at its channel limit (counted by Kamailio), skipped")
+          break
+        elseif full then
+          -- The customer's (or its device's) own limit: refuse the call, as lcr/route.lua would.
+          u.log("NOTICE", "call refused: " .. full .. " at its channel limit (counted by Kamailio)")
+          setvar("softswitch_reject_reason", "channel_limit")
+          last_cause, last_code = "NORMAL_TEMPORARY_FAILURE", 503
+          stop = true
+          break
+        end
+
         record(a, gw, started, answered and "ANSWERED" or cause, answered and 200 or code, answered)
 
         if answered then

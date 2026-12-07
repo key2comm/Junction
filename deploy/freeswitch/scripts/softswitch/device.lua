@@ -53,4 +53,7 @@ lcr.run(session, u, {
   max_channels = dev.max_channels,
   max_cps = dev.max_cps,
   transcode = true,
+  -- These calls reach FreeSWITCH on the PBX port, not through Kamailio: the
+  -- vendor legs ask Kamailio to count the device's limits (and the customer's).
+  counters = { { "endpoint_out:" .. dev.endpoint_id, dev.max_outbound }, { "endpoint:" .. dev.endpoint_id, dev.max_total } },
 })

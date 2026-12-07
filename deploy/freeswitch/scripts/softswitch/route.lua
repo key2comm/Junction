@@ -30,8 +30,15 @@ local dialled = var("destination_number") or ""
 -- caller's own address in X-SS-Src-IP (and strips that header from anyone else).
 -- Trust it only from Kamailio's address.
 local edge_ip = freeswitch.getGlobalVariable("softswitch_edge_ip") or ""
-if edge_ip ~= "" and src_ip == edge_ip and var("sofia_profile_name") == "carrier" then
+local from_edge = edge_ip ~= "" and src_ip == edge_ip and var("sofia_profile_name") == "carrier"
+-- Kamailio also counts the call's limits across all FreeSWITCH nodes
+-- (softswitch_edge_limits); X-SS-Limit says which one it found full. The call
+-- is refused here, so it's recorded like any other refused call.
+local edge_limit
+if from_edge then
   src_ip = var("sip_h_X-SS-Src-IP") or ""
+  local l = var("sip_h_X-SS-Limit")
+  if l == "channel_limit" or l == "cps_limit" then edge_limit = l end
 end
 setvar("softswitch_source_ip", src_ip)
 
@@ -74,6 +81,7 @@ if did then
       return u.reject("channel_limit")
     end
   end
+  if edge_limit then return u.reject(edge_limit) end
   local pbx = require "softswitch.pbx"
   return pbx.inbound(session, u, tonumber(did.account_id), did.dest_type, did.dest_target)
 end
@@ -116,6 +124,7 @@ if not customer then
   return u.reject("unknown_customer")
 end
 setvar("softswitch_account_id", customer.account_id)
+if edge_limit then return u.reject(edge_limit) end
 
 -- 2. STIR/SHAKEN: verify the caller's signature (may refuse the call), and how to sign it.
 local stir = require "softswitch.stir"
@@ -133,4 +142,7 @@ lcr.run(session, u, {
   -- offer the vendor carrier codecs and transcode, like device trunk calls.
   transcode = var("sofia_profile_name") == "internal",
   stir_attest = attest,
+  -- Kamailio counted it against the customer's limits on the way in (it lists
+  -- what it counted); otherwise the vendor legs ask it to.
+  edge_counted = from_edge and (";" .. (var("sip_h_X-SS-Counted") or "") .. ";"):find(";customer:" .. tonumber(customer.account_id) .. ";", 1, true) ~= nil,
 })

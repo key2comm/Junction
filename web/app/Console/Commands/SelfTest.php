@@ -109,6 +109,8 @@ class SelfTest extends Command
                 'Unknown customer is refused (403)' => fn () => $this->unknownCustomer($esl, $ip),
                 'Blocked destination is refused (403)' => fn () => $this->blocked($esl, $ip),
                 'Dialing rules refuse other countries (403)' => fn () => $this->dialingRules($esl, $ip),
+                'Channel limit: a second call is refused (503)' => fn () => $this->channelLimit($esl, $ip),
+                'CPS limit: a call too soon is refused (503)' => fn () => $this->cpsLimit($esl, $ip),
                 // Funds checks only apply while the built-in billing is on (Settings → Billing).
                 ...(Billing::enabled() ? [
                     'No funds: call refused (402)' => fn () => $this->noFunds($esl, $ip),
@@ -236,6 +238,47 @@ class SelfTest extends Command
         $this->check($cdr->billsec === 0 && $cdr->sell_cost === '0.000000', 'an unanswered call was billed');
 
         return 'customer got busy; next carrier not tried';
+    }
+
+    /** One call at a time: a second call while the first is up is refused (counted by Kamailio, when it's in use, and by FreeSWITCH). */
+    private function channelLimit(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_channels' => 1])->saveQuietly();
+        $second = null;
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
+                during: function () use ($esl, $ip, &$second) {
+                    $second = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+                });
+        } finally {
+            $customer->forceFill(['max_channels' => null])->saveQuietly();
+        }
+
+        $this->check($second?->hangup_cause === 'channel_limit', 'second call: reason '.($second?->hangup_cause ?? 'none'));
+        $this->check($second->sip_code === 503, "second call: SIP {$second->sip_code}");
+
+        return 'second call refused: 503, reason channel_limit';
+    }
+
+    /** One call per 10 seconds: a second call right after the first is refused. */
+    private function cpsLimit(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_cps' => 0.1])->saveQuietly();
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 1, expectAnswer: true);
+            $cdr = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+        } finally {
+            $customer->forceFill(['max_cps' => null])->saveQuietly();
+        }
+
+        $this->check($cdr->hangup_cause === 'cps_limit', "reason {$cdr->hangup_cause}");
+        $this->check($cdr->sip_code === 503, "SIP {$cdr->sip_code}");
+
+        return 'call too soon refused: 503, reason cps_limit';
     }
 
     private function unknownCustomer(EventSocket $esl, string $ip): string
@@ -483,6 +526,8 @@ class SelfTest extends Command
         ?string $caller = null, ?string $fromHost = null, ?array $login = null): Cdr
     {
         $before = (int) Cdr::query()->max('id');
+        // Our own Call-ID, so we read this call's CDR and not a late one from the call before.
+        $callId = bin2hex(random_bytes(12)).'@selftest';
         // A SIP login: a PBX phone's, or a device's trunk ([username, password, caller]).
         $login ??= $phone ? [$phone->sip_username, $phone->sip_password, $phone->extension] : null;
         // As a carrier (carrier profile), or with a login (internal profile, digest auth).
@@ -490,6 +535,7 @@ class SelfTest extends Command
         $vars = $login
             ? "origination_caller_id_number={$login[2]},sip_auth_username={$login[0]},sip_auth_password={$login[1]},"
             : 'origination_caller_id_number='.($caller ?? '15550001000').',';
+        $vars .= "sip_outgoing_call_id={$callId},";
         if ($fromHost) {
             // The whole From header (the From domain is what the receiving rule matches).
             $vars .= 'sip_invite_from_uri=<sip:'.($caller ?? '15550001000')."@{$fromHost}>,";
@@ -532,12 +578,17 @@ class SelfTest extends Command
         }
 
         // The CDR arrives a moment after hangup (mod_xml_cdr -> /internal/freeswitch/cdr).
-        $query = fn () => Cdr::query()->where('id', '>', $before)
+        // Matched by Call-ID; calls whose CDR is for another leg (e.g. a PBX phone's) fall back to the newest.
+        $byCallId = fn () => Cdr::query()->where('id', '>', $before)->where('sip_call_id', $callId)->latest('id')->first();
+        $newest = fn () => Cdr::query()->where('id', '>', $before)
             ->when($customer, fn ($q) => $q->where('customer_account_id', $this->f['customer']->id),
                 fn ($q) => $q->whereNull('customer_account_id')->where('callee', $number))
             ->latest('id')->first();
         $deadline = microtime(true) + 15;
-        while (! ($cdr = $query()) && microtime(true) < $deadline) {
+        while (! ($cdr = $byCallId()) && microtime(true) < $deadline) {
+            if (microtime(true) > $deadline - 10 && ($cdr = $newest())) {
+                break;
+            }
             usleep(250_000);
         }
         $this->check($cdr !== null, 'no CDR was stored for the call');

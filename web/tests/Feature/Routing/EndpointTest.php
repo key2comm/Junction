@@ -183,6 +183,20 @@ class EndpointTest extends TestCase
         $this->assertNull(DB::selectOne('SELECT * FROM softswitch_device(?)', [$e->id]));
     }
 
+    public function test_the_edge_counts_a_devices_limits_and_its_customers(): void
+    {
+        $this->customer->forceFill(['max_channels' => 20, 'max_cps' => 0.5])->save();
+        $this->save($this->device(['mode' => 'receiving', 'rules' => [['type' => 'domain', 'value' => 'tenant.example.com']], 'max_outbound' => 4]))->assertSessionHasNoErrors();
+        $device = Endpoint::query()->sole();
+
+        $rows = DB::select('SELECT * FROM softswitch_edge_limits(?::inet, ?, ?, ?)', ['203.0.113.9', '14165550100', 'tenant.example.com', '']);
+        // The device's outbound limit, and the customer's channels and 0.5 CPS (1 call per 2 seconds).
+        $this->assertSame(["endpoint_out:{$device->id}|4||", "customer:{$this->customer->id}|20|1|2"],
+            array_map(fn ($r) => "{$r->counter}|{$r->max_channels}|{$r->cps_calls}|{$r->cps_window}", $rows));
+        // Anyone else: nothing to count.
+        $this->assertSame([], DB::select('SELECT * FROM softswitch_edge_limits(?::inet, ?, ?, ?)', ['203.0.113.9', '14165550100', 'other.example.com', '']));
+    }
+
     public function test_receiving_rules_identify_the_customer(): void
     {
         Dns::fake(['hosted.example.com' => ['198.51.100.5'], 'office.example.com' => ['203.0.113.40']]);
