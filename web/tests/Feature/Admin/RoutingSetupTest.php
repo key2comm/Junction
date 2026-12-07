@@ -288,7 +288,10 @@ class RoutingSetupTest extends TestCase
             $this->assertStringContainsString($param, $xml);
         }
         $row = \Illuminate\Support\Facades\DB::selectOne('SELECT * FROM softswitch_gateway_options(ARRAY[?]::bigint[])', [$gateway->id]);
-        $this->assertSame([true, true, 'acme.example', 'PCMU,G729'], [$row->send_rpid, $row->send_pai, $row->cid_host, $row->codecs]);
+        $this->assertSame([true, true, 'acme.example', 'PCMU,G729', true], [$row->send_rpid, $row->send_pai, $row->cid_host, $row->codecs, $row->has_from_domain]);
+        $gateway->update(['from_domain' => null]);
+        $row = \Illuminate\Support\Facades\DB::selectOne('SELECT * FROM softswitch_gateway_options(ARRAY[?]::bigint[])', [$gateway->id]);
+        $this->assertSame([$gateway->host, false], [$row->cid_host, $row->has_from_domain]);
     }
 
     public function test_behind_kamailio_a_gateway_outbound_proxy_is_passed_to_kamailio(): void

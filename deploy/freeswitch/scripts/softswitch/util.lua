@@ -100,6 +100,17 @@ function M.add_one(number, enabled)
 end
 
 -- SQL string literal. Inputs are validated before use; quoting is belt and braces.
+-- Behind Kamailio (the SIP edge) the carrier profile listens on loopback, and
+-- calls it sends would carry that as the From and Remote-Party-ID host: this
+-- channel variable makes it the switch's public address, as without Kamailio.
+-- nil when Kamailio is off (the profile then uses the public address itself).
+function M.edge_from_domain()
+  if (freeswitch.getGlobalVariable("softswitch_edge_ip") or "") == "" then return nil end
+  local ip = freeswitch.getGlobalVariable("softswitch_public_ip") or ""
+  if not ip:match("^[%x%.:]+$") then return nil end
+  return "sip_invite_domain=" .. ip
+end
+
 function M.lit(s)
   if s == nil then return "NULL" end
   return "'" .. tostring(s):gsub("'", "''") .. "'"

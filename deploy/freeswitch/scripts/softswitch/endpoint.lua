@@ -53,7 +53,8 @@ local function dial_string(u, ep, number)
   for host in (ep.hosts or ""):gmatch("[^,]+") do
     if host:match("^[%w%.%-:]+$") then
       if host:find(":") then host = "[" .. host .. "]" end -- IPv6
-      table.insert(legs, "[" .. u.leg_call_id() .. "]sofia/carrier/" .. number .. "@" .. host .. ":" .. port .. transport)
+      local from = util.edge_from_domain() -- behind Kamailio: our public address as the From host
+      table.insert(legs, "[" .. u.leg_call_id() .. (from and ("," .. from) or "") .. "]sofia/carrier/" .. number .. "@" .. host .. ":" .. port .. transport)
     end
   end
   return table.concat(legs, "|")

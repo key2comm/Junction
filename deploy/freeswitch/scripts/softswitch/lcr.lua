@@ -131,10 +131,22 @@ function M.run(session, u, ctx)
   -- Variables for one vendor leg: the carrier's codecs (its order, e.g. PCMU
   -- first) and how the caller ID is sent: Remote-Party-ID, P-Asserted-Identity,
   -- both, or neither (From only).
+  -- Behind Kamailio: the From host for gateways without a From domain of their own.
+  local edge_from = util.edge_from_domain()
+  local function from_domain(o)
+    if edge_from and not (o and o.has_from_domain == "t") then return edge_from end
+  end
+
   local function leg_vars(gw_id)
     local o = options[gw_id]
-    if not o then return ctx.stir_attest and (",sip_stir_shaken_attest=" .. ctx.stir_attest) or "" end
+    if not o then
+      local vars = {}
+      if from_domain(o) then table.insert(vars, from_domain(o)) end
+      if ctx.stir_attest then table.insert(vars, "sip_stir_shaken_attest=" .. ctx.stir_attest) end
+      return #vars > 0 and ("," .. table.concat(vars, ",")) or ""
+    end
     local vars = {}
+    if from_domain(o) then table.insert(vars, from_domain(o)) end
     local codecs = o.codecs or ""
     if codecs:match("^[%w%-,]+$") then table.insert(vars, "absolute_codec_string='" .. codecs .. "'") end
     local rpid, pai = o.send_rpid == "t", o.send_pai == "t"
