@@ -9,7 +9,14 @@
   - A gateway's outbound proxy, and gateway registrations with vendors, go through Kamailio (vendors are given Kamailio's address to send their calls to).
   - **Settings → System health** checks every 15 seconds that Kamailio answers on the carrier port, with a new alert rule, *SIP edge (Kamailio) down* (on by default, after 2 minutes).
   - On a high-availability pair, Kamailio runs on the main server and starts on the backup when it's promoted, like FreeSWITCH.
-  - This is the first step towards spreading calls over more than one FreeSWITCH server; CPS and channel limits moving to Kamailio come next.
+  - This is the first step towards spreading calls over more than one FreeSWITCH server.
+- **Kamailio counts channel and CPS limits.** Customer channel and CPS limits, DID provider inbound limits, device (SIP login) limits and vendor trunk channel limits are now counted by Kamailio, which sees every call, so they will still hold when calls are spread over several FreeSWITCH servers. A call over a limit is refused with 503 as before, with the same reason (`channel_limit`, `cps_limit`) in its call record, and a full vendor trunk is skipped for the next one in the route. FreeSWITCH keeps counting too, so a single server behaves exactly as before.
+  - A CPS window starts with the call that opens it, the same way in Kamailio as in FreeSWITCH.
+  - The self-test has two new scenarios: a second call over a channel limit, and a call too soon for a CPS limit, are both refused.
+  - Restarting Kamailio forgets the channel counts of calls already up (until they end, FreeSWITCH's own count still applies on each server).
+
+### Fixed
+- A fresh database (e.g. for the test suite) could fail to migrate, because one function's columns had changed in a later update.
   - The update installs Kamailio 6.1 from the Kamailio project's official, signed packages and **restarts FreeSWITCH once** (its carrier profile moves to loopback), which drops calls in progress: update in a quiet window. PBX phones are not affected and keep registering to FreeSWITCH on 5060. To keep carriers talking to FreeSWITCH directly, set `SS_KAMAILIO=no` in `/etc/softswitch/softswitch.conf` before updating.
 
 ## v2.4.0 (2026-12-06)
