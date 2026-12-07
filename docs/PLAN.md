@@ -15,7 +15,15 @@ A Class 4 softswitch routes and manages high-volume long-distance and internatio
 
 ## Capacity note
 
-FreeSWITCH relays every call's media (RTP). The current 1 vCPU droplet is for building and testing only, and handles roughly 30–50 calls without transcoding. Production needs a larger server, or several media servers behind a Kamailio SIP proxy. That's revisited after phase 3.
+FreeSWITCH relays every call's media (RTP). The current 1 vCPU droplet is for building and testing only, and handles roughly 30–50 calls without transcoding. Production needs a larger server, or several media servers behind Kamailio.
+
+## Kamailio edge (target 100–200 concurrent calls)
+
+Kamailio is the edge and FreeSWITCH stays the core. Carriers (customers and vendors) only ever talk to Kamailio, which handles security, customer authentication, CPS and channel limits, and spreads load across one or two FreeSWITCH nodes. FreeSWITCH keeps doing LCR, carrier interop fixes, STIR/SHAKEN and CDRs. PBX phones keep registering to FreeSWITCH directly (5060). Media (RTP) never passes through Kamailio.
+
+1. **Done: Kamailio in front, single server** (installer step 75, `SS_KAMAILIO=yes`, the default). Kamailio owns the public carrier port; FreeSWITCH's carrier profile listens on `127.0.0.1:5070` and uses Kamailio (`127.0.0.1:5082`) as its outbound proxy for everything it sends. topos hides FreeSWITCH (dialog state in schema `kamailio` of the softswitch database, so calls survive a Kamailio restart). The caller's address reaches route.lua in `X-SS-Src-IP` (trusted only from Kamailio); `X-SS-*` headers are stripped in both directions; `X-SS-Proxy` carries a gateway's own outbound proxy. Replies pass through unchanged (`remap_503_500` off) so FreeSWITCH fails over on the vendor's real code. Behind Kamailio, lcr.lua/endpoint.lua set `sip_invite_domain` to the public IP (gateways without a From domain), or From would show 127.0.0.1. Gateway REGISTERs (topos skips them) get Kamailio's public address as Contact. System health probes Kamailio with SIP OPTIONS (rule `edge_down`). Known: FreeSWITCH's loopback Via stays visible inside REGISTERs to vendors.
+2. **Next: limits in Kamailio.** Customer identification (`softswitch_identify` via sqlops), CPS and concurrent channels per customer, and vendor trunk channel limits (Kamailio answers 503 when a trunk is full, so lcr.lua fails over). FreeSWITCH's `hash` limits are per node, so with two nodes they would double; Kamailio sees every call.
+3. **Then: a second FreeSWITCH node.** A "media node" install type (FreeSWITCH only, carrier profile on a private address, its own public RTP address), added to dispatcher set 1, with OPTIONS health checks and failover when a node doesn't answer.
 
 ## Test server
 
@@ -32,7 +40,9 @@ FreeSWITCH relays every call's media (RTP). The current 1 vCPU droplet is for bu
 |---|---|---|
 | 22/tcp | SSH (keys only) | anywhere, rate-limited and covered by fail2ban |
 | 80, 443/tcp | nginx: Let's Encrypt, admin UI, WSS proxy | anywhere |
-| 5080/udp+tcp | FreeSWITCH `carrier` profile: **all wholesale traffic** from customers and vendors, IP-authenticated | **only IPs in the `carriers` set** |
+| 5080/udp+tcp | Kamailio (the SIP edge): **all wholesale traffic** from customers and vendors, IP-authenticated. With `SS_KAMAILIO=no`, FreeSWITCH's `carrier` profile instead | **only IPs in the `carriers` set** |
+| 5081/tls | Kamailio TLS: only to call customer devices over TLS | closed to inbound |
+| 5070/udp+tcp, 5082/udp+tcp | FreeSWITCH `carrier` profile and Kamailio's side facing it | localhost only |
 | 5060/udp+tcp, 5061/tls | FreeSWITCH `internal` profile: PBX phones only, digest auth | anywhere, covered by fail2ban |
 | 7443 | FreeSWITCH WSS for WebRTC phones (self-signed, loopback), proxied by nginx at `wss://<host>/ws` | localhost only |
 | 16384-32768/udp | RTP media | anywhere |
@@ -42,8 +52,12 @@ FreeSWITCH relays every call's media (RTP). The current 1 vCPU droplet is for bu
 
 ```mermaid
 flowchart LR
-  C[Customer carriers] -- SIP 5080 --> FS
-  FS[FreeSWITCH B2BUA<br/>Lua routing] -- SIP 5080 --> V[Vendor carriers]
+  C[Customer carriers] -- SIP 5080 --> K[Kamailio<br/>SIP edge]
+  K -- "SIP (loopback)" --> FS[FreeSWITCH B2BUA<br/>Lua routing]
+  FS -- "SIP (loopback)" --> K
+  K -- SIP 5080 --> V[Vendor carriers]
+  C <-. RTP .-> FS
+  FS <-. RTP .-> V
   FS -- "routing lookups (read-only)" --> DB[(PostgreSQL)]
   FS -- CDRs --> DB
   L[Laravel<br/>billing + API + admin UI] --> DB
