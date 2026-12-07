@@ -39,6 +39,23 @@ resolve_defaults() {
 	# STIR/SHAKEN (Settings → STIR/SHAKEN): libstirshaken and its libraries. SS_STIR_SHAKEN=no skips them.
 	: "${SS_STIR_SHAKEN:=yes}" "${SS_LIBKS_REF:=v2.0.11}" "${SS_LIBJWT_REF:=v1.18.4}"
 	: "${SS_STIRSHAKEN_REF:=cb6ede40b3ce12ab76e370186a14dc141839ef07}"
+	# Kamailio, the SIP edge for carrier traffic (step 75). SS_KAMAILIO=no lets carriers reach FreeSWITCH directly.
+	: "${SS_KAMAILIO:=yes}" "${SS_KAMAILIO_SERIES:=6.1}" "${SS_FS_CARRIER_PORT:=5070}" "${SS_EDGE_PORT:=5082}"
+	: "${SS_KAM_DB_USER:=softswitch_kamailio}"
+	case "$SS_KAMAILIO" in
+		yes)
+			# FreeSWITCH's carrier profile moves to loopback; everything it sends goes out through Kamailio.
+			SS_FS_CARRIER_IP=127.0.0.1
+			SS_FS_CARRIER_SIP_PORT="$SS_FS_CARRIER_PORT"
+			SS_FS_EDGE_IP=127.0.0.1
+			SS_FS_EDGE_PROXY_PARAM="<param name=\"outbound-proxy\" value=\"sip:127.0.0.1:$SS_EDGE_PORT\"/>" ;;
+		no)
+			SS_FS_CARRIER_IP="$SS_PUBLIC_IP"
+			SS_FS_CARRIER_SIP_PORT="$SS_CARRIER_PORT"
+			SS_FS_EDGE_IP=""
+			SS_FS_EDGE_PROXY_PARAM="<!-- Kamailio is off (SS_KAMAILIO=no): carriers reach this profile directly. -->" ;;
+		*) die "SS_KAMAILIO must be yes or no (got '$SS_KAMAILIO')" ;;
+	esac
 	: "${SS_WEB_ROOT:=/var/www/html}" "${SS_APP_USER:=softswitch}"
 	: "${SS_DB_NAME:=softswitch}" "${SS_DB_USER:=softswitch}"
 	: "${SS_ADMIN_EMAIL:=admin@$SS_HOSTNAME}"
@@ -72,6 +89,11 @@ show_settings() {
 	info "Public IP:   $SS_PUBLIC_IP"
 	info "SSH port:    $SS_SSH_PORT"
 	info "SIP ports:   PBX $SS_PBX_PORT/$SS_PBX_TLS_PORT, carriers $SS_CARRIER_PORT (or $SS_PBX_PORT)"
+	if [ "$SS_KAMAILIO" = yes ]; then
+		info "SIP edge:    Kamailio on $SS_CARRIER_PORT, FreeSWITCH carrier profile behind it on 127.0.0.1:$SS_FS_CARRIER_PORT"
+	else
+		info "SIP edge:    none (SS_KAMAILIO=no): carriers reach FreeSWITCH directly"
+	fi
 	info "RTP range:   $SS_RTP_START-$SS_RTP_END"
 	info "Carrier IPs: ${SS_CARRIER_IPS:-(none yet)}"
 	case "$SS_HA_ROLE" in

@@ -26,6 +26,10 @@ return [
 
     'carrier_port' => (int) env('SOFTSWITCH_CARRIER_PORT', 5080),
 
+    // Kamailio is the SIP edge for carrier traffic (installer SS_KAMAILIO=yes): carriers
+    // talk to it, and FreeSWITCH's carrier profile sends everything through it.
+    'edge' => (bool) env('SOFTSWITCH_EDGE', false),
+
     // Public FQDN of this switch (phones and the web phone connect to it).
     'hostname' => env('SOFTSWITCH_HOSTNAME'),
 

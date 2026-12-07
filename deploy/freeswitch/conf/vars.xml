@@ -2,7 +2,12 @@
   <!-- Rendered by install.sh from /etc/softswitch/softswitch.conf -->
   <X-PRE-PROCESS cmd="set" data="softswitch_public_ip=@SS_PUBLIC_IP@"/>
   <X-PRE-PROCESS cmd="set" data="domain=@SS_PUBLIC_IP@"/>
-  <X-PRE-PROCESS cmd="set" data="carrier_sip_port=@SS_CARRIER_PORT@"/>
+  <!-- The carrier profile. With Kamailio as the SIP edge (SS_KAMAILIO=yes) it listens on loopback,
+       Kamailio takes the public carrier port, and softswitch_edge_ip is the address Kamailio
+       sends from (route.lua trusts its X-SS-Src-IP header only from there). -->
+  <X-PRE-PROCESS cmd="set" data="carrier_sip_ip=@SS_FS_CARRIER_IP@"/>
+  <X-PRE-PROCESS cmd="set" data="carrier_sip_port=@SS_FS_CARRIER_SIP_PORT@"/>
+  <X-PRE-PROCESS cmd="set" data="softswitch_edge_ip=@SS_FS_EDGE_IP@"/>
   <!-- TLS on the carrier profile is only used to reach customer PBX/Devices over TLS (the firewall keeps the port closed to inbound). -->
   <X-PRE-PROCESS cmd="set" data="carrier_tls_port=@SS_CARRIER_TLS_PORT@"/>
   <X-PRE-PROCESS cmd="set" data="internal_sip_port=@SS_PBX_PORT@"/>

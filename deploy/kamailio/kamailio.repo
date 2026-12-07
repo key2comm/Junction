@@ -1,0 +1,9 @@
+# Kamailio's official packages (installed by install.sh step 75; do not edit here).
+[kamailio-junction]
+name=Kamailio @SS_KAMAILIO_SERIES@ for EL@SS_EL@ (Junction's SIP edge)
+baseurl=https://rpm.kamailio.org/rhel/@SS_EL@/@SS_KAMAILIO_SERIES@/@SS_KAMAILIO_SERIES@/$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=https://rpm.kamailio.org/rpm-pub.key
+metadata_expire=1d

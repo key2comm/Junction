@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Kamailio as the SIP edge for carrier traffic.** Customers and vendors now talk only to Kamailio, on the same carrier port as before (5080), and FreeSWITCH moves behind it on loopback. Routing, rates, failover, STIR/SHAKEN and call records work exactly as before; carriers see the same address and port, so **nothing changes on their side**. What's new:
+  - **Carriers only ever see Kamailio.** It hides FreeSWITCH completely (its addresses never appear in the SIP messages carriers receive), and calls to vendors and to customer devices go out through Kamailio too, over UDP, TCP or TLS as before.
+  - Call records still show the caller's own address as the source IP.
+  - A gateway's outbound proxy, and gateway registrations with vendors, go through Kamailio (vendors are given Kamailio's address to send their calls to).
+  - **Settings → System health** checks every 15 seconds that Kamailio answers on the carrier port, with a new alert rule, *SIP edge (Kamailio) down* (on by default, after 2 minutes).
+  - On a high-availability pair, Kamailio runs on the main server and starts on the backup when it's promoted, like FreeSWITCH.
+  - This is the first step towards spreading calls over more than one FreeSWITCH server; CPS and channel limits moving to Kamailio come next.
+  - The update installs Kamailio 6.1 from the Kamailio project's official, signed packages and **restarts FreeSWITCH once** (its carrier profile moves to loopback), which drops calls in progress: update in a quiet window. PBX phones are not affected and keep registering to FreeSWITCH on 5060. To keep carriers talking to FreeSWITCH directly, set `SS_KAMAILIO=no` in `/etc/softswitch/softswitch.conf` before updating.
+
 ## v2.4.0 (2026-12-06)
 
 ### Added

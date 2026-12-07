@@ -128,6 +128,49 @@ class SystemHealthTest extends TestCase
         $this->assertSame(0, Alert::query()->where('type', 'freeswitch_down')->where('status', 'open')->count());
     }
 
+    public function test_kamailio_not_answering_alerts_after_the_grace_period_and_resolves(): void
+    {
+        config(['softswitch.edge' => true, 'softswitch.public_ip' => '192.0.2.10']);
+        $fakeSip = fn (bool $up) => $this->app->instance(\App\Services\SipProbe::class, new class($up) extends \App\Services\SipProbe
+        {
+            public function __construct(private bool $up) {}
+
+            public function options(string $host, int $port, float $timeout = 2.0): array
+            {
+                return $this->up ? ['up' => true, 'code' => 200, 'ms' => 3, 'error' => null]
+                    : ['up' => false, 'code' => null, 'ms' => null, 'error' => 'No reply to SIP OPTIONS within 2 s.'];
+            }
+        });
+
+        $fakeSip(true);
+        $this->readings();
+        $this->assertSame('ok', $this->check('kamailio')['state']);
+
+        $fakeSip(false);
+        $this->readings();
+        $this->assertSame('critical', $this->check('kamailio')['state']);
+        app(AlertEngine::class)->run();
+        $this->assertSame(0, Alert::query()->where('type', 'edge_down')->count(), 'a restart takes a few seconds');
+
+        $fast = Cache::get(SystemHealth::FAST);
+        $fast['kamailio']['down_since'] = now()->subMinutes(3)->toIso8601String();
+        Cache::put(SystemHealth::FAST, $fast);
+        app(AlertEngine::class)->run();
+        $this->assertSame(1, Alert::query()->where('type', 'edge_down')->where('status', 'open')->count());
+
+        $fakeSip(true);
+        $this->readings();
+        app(AlertEngine::class)->run();
+        $this->assertSame(0, Alert::query()->where('type', 'edge_down')->where('status', 'open')->count());
+    }
+
+    public function test_without_kamailio_there_is_no_edge_check(): void
+    {
+        config(['softswitch.edge' => false]);
+        $this->readings();
+        $this->assertNull(collect(SystemHealth::checks())->firstWhere('key', 'kamailio'));
+    }
+
     public function test_a_sip_profile_that_is_not_running_alerts(): void
     {
         $this->readings(self::STATUS, str_replace("5060\tRUNNING (0)", "5060\tDOWN", self::SOFIA));

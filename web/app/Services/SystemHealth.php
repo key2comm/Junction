@@ -16,7 +16,8 @@ use Throwable;
  *
  * The scheduler does the reading, because php-fpm can't talk to FreeSWITCH or
  * open network connections (SELinux):
- *  - sample(), every 15 seconds: CPU, memory, disk, network and FreeSWITCH.
+ *  - sample(), every 15 seconds: CPU, memory, disk, network, FreeSWITCH, and
+ *    Kamailio (the SIP edge) answering on the carrier port.
  *  - check(), every minute: the queue, call records waiting to be saved,
  *    backups, the certificate, the monthly call record tables, database size.
  * Pages, alerts and metrics only read the cached results. If the readings
@@ -36,7 +37,7 @@ class SystemHealth
     /** Readings older than this mean the scheduler isn't running. */
     public const STALE_SECONDS = 180;
 
-    public function __construct(private SystemStats $stats, private EventSocket $esl) {}
+    public function __construct(private SystemStats $stats, private EventSocket $esl, private SipProbe $sip) {}
 
     // --- readings (scheduler) ---
 
@@ -74,6 +75,10 @@ class SystemHealth
         $freeswitch = $this->freeswitch();
         // How long FreeSWITCH has been unreachable (a restart takes a few seconds).
         $freeswitch['down_since'] = $freeswitch['up'] ? null : ($previous['freeswitch']['down_since'] ?? now()->toIso8601String());
+        $kamailio = $this->kamailio();
+        if ($kamailio !== null) {
+            $kamailio['down_since'] = $kamailio['up'] ? null : ($previous['kamailio']['down_since'] ?? now()->toIso8601String());
+        }
 
         $sample = [
             'at' => now()->toIso8601String(),
@@ -87,6 +92,7 @@ class SystemHealth
             'disk' => ['total' => $diskTotal, 'used' => max(0, $diskTotal - $diskFree)],
             'network' => $network,
             'freeswitch' => $freeswitch,
+            'kamailio' => $kamailio,
         ];
         Cache::put(self::FAST, $sample, now()->addDay());
 
@@ -103,6 +109,25 @@ class SystemHealth
         }
 
         return ['up' => true, ...self::parseStatus($status), 'profiles' => self::parseSofia($sofia)];
+    }
+
+    /**
+     * Kamailio, the SIP edge, answering SIP on the public carrier port (where
+     * carriers reach it). Null when there is no Kamailio (installer SS_KAMAILIO=no).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function kamailio(): ?array
+    {
+        if (! config('softswitch.edge')) {
+            return null;
+        }
+        $ip = (string) config('softswitch.public_ip');
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            return ['up' => false, 'error' => "The switch's public IP is not set (SOFTSWITCH_PUBLIC_IP)."];
+        }
+
+        return $this->sip->options($ip, (int) config('softswitch.carrier_port'), 2.0);
     }
 
     /** Every minute: the slower checks. */
@@ -355,6 +380,21 @@ class SystemHealth
                 if ($state !== 'RUNNING') {
                     $add("profile:{$profile}", "SIP profile {$profile}", 'critical', $state ? "The {$profile} SIP profile is {$state}." : "The {$profile} SIP profile is not running.", 'freeswitch_down', true);
                 }
+            }
+        }
+
+        // Kamailio, the SIP edge carriers talk to (only when it's in use).
+        if (config('softswitch.edge')) {
+            $kam = $fast['kamailio'] ?? null;
+            if (! $fastFresh || ! $kam) {
+                $add('kamailio', 'SIP edge (Kamailio)', 'unknown', $unknown, 'edge_down');
+            } elseif (! $kam['up']) {
+                $down = (int) CarbonImmutable::parse($kam['down_since'] ?? now())->diffInSeconds(now(), true);
+                $alert = $down >= $p('edge_down', 'minutes', 2) * 60;
+                $add('kamailio', 'SIP edge (Kamailio)', 'critical', 'Not answering on the carrier port for '.self::duration($down).': carriers cannot reach the switch. Check it with  sudo systemctl status kamailio',
+                    'edge_down', $alert, ['error' => $kam['error'] ?? null]);
+            } else {
+                $add('kamailio', 'SIP edge (Kamailio)', 'ok', sprintf('Answering on the carrier port in %d ms.', (int) ($kam['ms'] ?? 0)), 'edge_down');
             }
         }
 

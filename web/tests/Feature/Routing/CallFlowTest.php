@@ -189,6 +189,13 @@ class CallFlowTest extends TestCase
         $this->assertSame([null, null], [$cdr->stir_attest, $cdr->stir_verstat]);
     }
 
+    public function test_behind_kamailio_the_callers_own_address_is_recorded(): void
+    {
+        // network_addr is Kamailio's (198.51.100.7 in the fixture); route.lua passes the caller's on.
+        $this->postCdr($this->xml($uuid = (string) Str::uuid(), ['softswitch_source_ip' => '203.0.113.20']))->assertOk();
+        $this->assertSame('203.0.113.20', Cdr::query()->where('uuid', $uuid)->sole()->source_ip);
+    }
+
     public function test_pbx_calls_keep_their_direction_and_callee_legs_are_not_cdrs(): void
     {
         $this->postCdr($this->xml($out = (string) Str::uuid(), ['softswitch_direction' => 'pbx_out']))->assertOk();

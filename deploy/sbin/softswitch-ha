@@ -177,6 +177,10 @@ promote() {
 	set_env QUEUE_CONNECTION database
 	optimize
 	systemctl enable -q --now freeswitch
+	# Kamailio, the SIP edge for carriers (unless SS_KAMAILIO=no).
+	if [ "$(setting SS_KAMAILIO)" != no ] && systemctl cat kamailio.service >/dev/null 2>&1; then
+		systemctl enable -q --now kamailio
+	fi
 	systemctl enable -q --now softswitch-queue softswitch-queue-ai softswitch-scheduler
 	systemctl restart php-fpm
 	# Gateways, PBX users, carrier allowlist and firewall policy from the database.
@@ -209,6 +213,7 @@ clone() {
 
 	log "Copying the database from $peer (this can take a while)"
 	systemctl disable -q --now freeswitch softswitch-queue softswitch-queue-ai softswitch-scheduler 2>/dev/null || true
+	systemctl disable -q --now kamailio 2>/dev/null || true # (separately: it may not be installed)
 	systemctl stop postgresql
 	rm -rf -- "$PGDATA.before-clone"
 	[ -d "$PGDATA" ] && mv "$PGDATA" "$PGDATA.before-clone"
