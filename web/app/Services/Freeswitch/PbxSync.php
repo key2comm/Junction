@@ -3,6 +3,7 @@
 namespace App\Services\Freeswitch;
 
 use App\Models\Endpoint;
+use App\Models\ErrorMessage;
 use App\Models\PbxExtension;
 use App\Models\PbxIvr;
 use Illuminate\Support\Facades\Cache;
@@ -19,8 +20,9 @@ use Throwable;
  *    (Routing -> PBX/Devices), in directory/pbx/<user>.xml, then
  *    reloadxml. Registrations of removed users, or users whose password changed, are flushed so phones
  *    re-register (and fail if their password changed).
- *  - IVR greetings, copied from the app's storage (which php-fpm writes under
- *    SELinux) into a directory FreeSWITCH reads. Unused greetings are removed.
+ *  - IVR greetings and error message recordings (Settings → Error messages),
+ *    copied from the app's storage (which php-fpm writes under SELinux) into a
+ *    directory FreeSWITCH reads. Unused ones are removed.
  *
  * Everything else the PBX needs (extensions' numbers, IVR menus, DIDs) is read
  * live by the call path, so editing it needs no sync.
@@ -105,14 +107,17 @@ class PbxSync
         return compact('written', 'removed', 'unchanged', 'reloaded', 'greetings');
     }
 
-    /** Copy referenced greetings into FreeSWITCH's greeting directory; drop the rest. */
+    /** Copy referenced greetings and error messages into FreeSWITCH's greeting directory; drop the rest. */
     private function syncGreetings(): int
     {
         $disk = Storage::disk('local');
-        $wanted = PbxIvr::query()->whereNotNull('greeting')->pluck('greeting')->filter(fn ($f) => self::validName($f))->unique();
-        foreach ($wanted as $file) {
+        // file name => where the app keeps it
+        $wanted = PbxIvr::query()->whereNotNull('greeting')->pluck('greeting')->filter(fn ($f) => self::validName($f))
+            ->mapWithKeys(fn ($f) => [$f => PbxIvr::GREETING_PATH."/{$f}"])
+            ->merge(ErrorMessage::query()->whereNotNull('file')->pluck('file')->filter(fn ($f) => ErrorMessage::validName($f))
+                ->mapWithKeys(fn ($f) => [$f => ErrorMessage::PATH."/{$f}"]));
+        foreach ($wanted as $file => $source) {
             $target = "{$this->greetings}/{$file}";
-            $source = PbxIvr::GREETING_PATH."/{$file}";
             if (! is_file($target) && $disk->exists($source)) {
                 $tmp = "{$target}.tmp";
                 File::put($tmp, $disk->get($source));
@@ -121,7 +126,7 @@ class PbxSync
             }
         }
         foreach (glob("{$this->greetings}/*.wav") ?: [] as $path) {
-            if (! $wanted->contains(basename($path))) {
+            if (! $wanted->has(basename($path))) {
                 unlink($path);
             }
         }

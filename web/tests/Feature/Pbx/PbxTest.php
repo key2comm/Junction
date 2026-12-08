@@ -246,6 +246,9 @@ class PbxTest extends TestCase
         $this->customer->pbxExtensions()->create(['extension' => '1009', 'sip_username' => 'off1009', 'sip_password' => 'x', 'enabled' => false]);
         $ivr = PbxIvr::create(['account_id' => $this->customer->id, 'extension' => '5000', 'name' => 'Main', 'options' => (object) [], 'greeting' => 'ivr-9-abcdefgh12345678.wav']);
         Storage::disk('local')->put(PbxIvr::GREETING_PATH.'/ivr-9-abcdefgh12345678.wav', $this->wav());
+        // Settings → Error messages recordings go to the same directory.
+        \App\Models\ErrorMessage::create(['reason' => 'did_unassigned', 'mode' => 'custom', 'file' => 'err-did_unassigned-abcdefgh12345678.wav']);
+        Storage::disk('local')->put(\App\Models\ErrorMessage::PATH.'/err-did_unassigned-abcdefgh12345678.wav', $this->wav());
 
         $esl = Mockery::mock(EventSocket::class);
         $esl->shouldReceive('api')->with('reloadxml')->twice()->andReturn('+OK');
@@ -268,6 +271,7 @@ class PbxTest extends TestCase
             $this->assertNotFalse(simplexml_load_string($xml));
             $this->assertFileDoesNotExist("{$dir}/off1009.xml");
             $this->assertFileExists("{$greetings}/ivr-9-abcdefgh12345678.wav");
+            $this->assertFileExists("{$greetings}/err-did_unassigned-abcdefgh12345678.wav");
             $this->assertFileDoesNotExist("{$greetings}/ivr-1-oldoldold.wav");
 
             // Unchanged: nothing reloaded. A name change rewrites without flushing; a password change flushes.

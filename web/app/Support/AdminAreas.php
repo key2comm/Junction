@@ -48,7 +48,7 @@ final class AdminAreas
         ],
         self::ACCOUNTS => ['accounts.*'],
         self::SETTINGS => [
-            'certificate.*', 'api-tokens.*', 'ai-keys.*', 'alert-channels.*', 'stir-shaken.*', 'logs.*', 'email.*', 'reports.*', 'captures.*', 'branding.*', 'firewall.*', 'client-defaults.*',
+            'certificate.*', 'api-tokens.*', 'ai-keys.*', 'alert-channels.*', 'stir-shaken.*', 'logs.*', 'email.*', 'reports.*', 'captures.*', 'branding.*', 'firewall.*', 'client-defaults.*', 'error-messages.*',
             'ha.*', 'backups.*',
         ],
     ];

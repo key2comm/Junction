@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+### Added
+- **Error messages for refused DID calls (Settings → Error messages).** When a call to one of your DIDs is refused, the caller now hears a message before the SIP error, instead of just a failed call. The message plays as early media, so the call is never answered and the caller isn't charged. For each reason, choose the built-in message (FreeSWITCH's own English prompts, e.g. "I'm sorry, your call cannot be completed as dialed. Please check the number and try again."), upload your own WAV recording, or turn the message off.
+  - Reasons: DID not assigned (404), DID deactivated (404), DID banned (403), customer suspended (403), caller blocked (403), too many calls (503).
+  - Calls from customers to other numbers are still refused with the SIP error only, so their carriers can try another route straight away.
+  - The self-test has a new scenario: a call to an unassigned DID hears its message, then gets 404.
+
 ### Fixed
+- A call to a DID that isn't assigned to a customer (status Free) was recorded with the reason `did_deactivated`. It now has its own reason, `did_unassigned`.
 - **Backups failed since v2.5.0** with "permission denied for schema kamailio". Backups now leave out Kamailio's schema (only its temporary call state, which the installer recreates), as they already leave out the high-availability schema. **Run a backup after updating** (Settings → Backups → Run now) to make sure you have a recent one.
 - **One over-long alert title stopped every alert.** The *Backup missed* alert quoting that pg_dump error was too long to save, and the failure stopped the alert check each minute, so no other alert (fraud included) could open either. Alert titles are now cut to fit.
 

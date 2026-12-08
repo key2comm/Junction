@@ -7,6 +7,7 @@ use App\Models\AccountIp;
 use App\Models\BlockedPrefix;
 use App\Models\Cdr;
 use App\Models\Endpoint;
+use App\Models\ErrorMessage;
 use App\Models\Gateway;
 use App\Models\PbxDid;
 use App\Models\PbxExtension;
@@ -71,6 +72,8 @@ class SelfTest extends Command
 
     private const BANNED_DID = '99099900013';    // banned DID: refused with 403
 
+    private const FREE_DID = '99099900014';    // a DID given to no customer: its error message, then 404
+
     // A tenant of the shared PBX: its device's receiving rules.
     private const TENANT_NUMBER = '14165559999';
 
@@ -124,6 +127,7 @@ class SelfTest extends Command
                 'PBX: unanswered extension goes to voicemail' => fn () => $this->pbxVoicemail($esl, $ip),
                 'PBX: DID reaches the IVR, key press followed' => fn () => $this->pbxDidIvr($esl, $ip),
                 'DID: a banned DID is refused (403)' => fn () => $this->bannedDid($esl, $ip),
+                'DID: an unassigned DID plays its error message, then 404' => fn () => $this->freeDid($esl, $ip),
                 'PBX/Device: DID delivered to a device' => fn () => $this->deviceDid($esl, $ip),
                 'PBX/Device: busy device forwards through LCR' => fn () => $this->deviceBusyForward($esl, $ip),
                 'PBX/Device: unreachable device fails over to another' => fn () => $this->deviceFailover($esl, $ip),
@@ -466,6 +470,23 @@ class SelfTest extends Command
         return '403, reason did_banned';
     }
 
+    private function freeDid(EventSocket $esl, string $ip): string
+    {
+        $cdr = $this->placeCall($esl, $ip, self::FREE_DID, hold: 1, expectAnswer: false, customer: false);
+
+        $this->check($cdr->sip_code === 404, "SIP {$cdr->sip_code}, expected 404");
+        $this->check($cdr->hangup_cause === 'did_unassigned', "reason {$cdr->hangup_cause}, expected did_unassigned");
+        $this->check($cdr->answered_at === null, 'the call was answered');
+        // Settings → Error messages: the message plays as early media (the built-in one is about 4 seconds).
+        if ((ErrorMessage::query()->find('did_unassigned')->mode ?? 'builtin') === 'off') {
+            return '404, reason did_unassigned (its error message is off)';
+        }
+        $seconds = $cdr->started_at && $cdr->ended_at ? (int) $cdr->started_at->diffInSeconds($cdr->ended_at) : 0;
+        $this->check($cdr->pdd_ms !== null && $seconds >= 2, 'no message played (early media: '.($cdr->pdd_ms === null ? 'none' : 'yes').", {$seconds}s)");
+
+        return "message played ({$seconds}s of early media), then 404, reason did_unassigned";
+    }
+
     private function deviceDid(EventSocket $esl, string $ip): string
     {
         $cdr = $this->placeCall($esl, $ip, self::DEVICE_DID, hold: 3, expectAnswer: true);
@@ -728,6 +749,7 @@ class SelfTest extends Command
         PbxDid::create(['account_id' => $customer->id, 'provider_account_id' => $vendor->id, 'number' => self::DID, 'destination' => ['type' => 'number', 'target' => '5000']]);
         PbxDid::create(['account_id' => $customer->id, 'provider_account_id' => $vendor->id, 'number' => self::BANNED_DID, 'destination' => ['type' => 'number', 'target' => '5000'],
             'status' => 'banned', 'status_reason' => 'Self-test: unpaid']);
+        PbxDid::create(['account_id' => null, 'provider_account_id' => $vendor->id, 'number' => self::FREE_DID, 'destination' => null, 'status' => 'free']);
 
         // PBX/Devices on the fake carrier. Inbound only: calls from this IP must
         // keep being identified by the customer's tech prefix.
@@ -773,6 +795,7 @@ class SelfTest extends Command
                 Cdr::query()->whereNull('customer_account_id')->where('callee', self::DEST)
                     ->where('source_ip', $ip)->delete();
             }
+            PbxDid::query()->whereNull('account_id')->where('number', self::FREE_DID)->delete();
             Trunk::query()->whereIn('account_id', $ids)->get()->each->delete();
             Account::query()->whereIn('id', $ids)->get()->each->delete();
             RoutingPlan::query()->where('name', 'SELFTEST plan')->delete();

@@ -12,6 +12,7 @@ use App\Http\Controllers\Settings\BrandingController;
 use App\Http\Controllers\Settings\CaptureController;
 use App\Http\Controllers\Settings\CertificateController;
 use App\Http\Controllers\Settings\ClientDefaultsController;
+use App\Http\Controllers\Settings\ErrorMessagesController;
 use App\Http\Controllers\Settings\EmailController;
 use App\Http\Controllers\Settings\FirewallController;
 use App\Http\Controllers\Settings\LogController;
@@ -153,6 +154,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // What new customer accounts start with.
     Route::get('settings/client-defaults', [ClientDefaultsController::class, 'edit'])->middleware('admin')->name('client-defaults.edit');
     Route::put('settings/client-defaults', [ClientDefaultsController::class, 'update'])->middleware('admin')->name('client-defaults.update');
+
+    // What callers hear when a call to one of our DIDs is refused.
+    Route::get('settings/error-messages', [ErrorMessagesController::class, 'edit'])->middleware('admin')->name('error-messages.edit');
+    Route::post('settings/error-messages/{reason}', [ErrorMessagesController::class, 'update'])->middleware('admin')->name('error-messages.update'); // POST: carries a file upload
+    Route::get('settings/error-messages/{reason}/audio', [ErrorMessagesController::class, 'audio'])->middleware('admin')->name('error-messages.audio');
 
     Route::delete('settings/certificate', [CertificateController::class, 'destroy'])
         ->middleware(RequirePassword::class)
