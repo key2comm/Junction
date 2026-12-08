@@ -60,7 +60,9 @@ const n = (v: number) => v.toLocaleString();
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 // Live figures refresh on their own; system stats are sampled once a minute.
-usePoll(30000, { only: ['activeCalls', 'today', 'month', 'week', 'hours', 'last24h', 'system', 'update', 'ha'] });
+// Calls in progress every 10 s (from the live calls snapshot), the rest every 30 s.
+usePoll(10000, { only: ['activeCalls'] });
+usePoll(30000, { only: ['today', 'month', 'week', 'hours', 'last24h', 'system', 'update', 'ha'] });
 // "0.1.0-beta" → "v0.1.0 beta"
 const release = (v: string) => `v${v.replace(/-(\w+)$/, ' $1')}`;
 
