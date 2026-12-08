@@ -252,14 +252,18 @@ class SystemHealthTest extends TestCase
         file_put_contents($this->cdrDir.'/a_1.cdr.xml', '<cdr/>');
         touch($this->cdrDir.'/a_1.cdr.xml', time() - 1200);
         Backup::query()->create(['filename' => 'b.tar', 'path' => '/nonexistent/b.tar', 'status' => 'failed', 'trigger' => 'schedule',
-            'started_at' => now()->subHour(), 'finished_at' => now()->subHour(), 'error' => 'disk full']);
+            'started_at' => now()->subHour(), 'finished_at' => now()->subHour(),
+            // A long error (pg_dump quotes its query): the alert's title is cut to fit, and the other alerts still open.
+            'error' => 'disk full: '.str_repeat('pg_dump: detail: LOCK TABLE public.accounts, ', 10)]);
 
         $this->readings();
         app(AlertEngine::class)->run();
 
         $this->assertEqualsCanonicalizing(['queue_stuck', 'cdr_not_saved', 'backup_missed'],
             Alert::query()->whereIn('type', AlertEngine::HEALTH_RULES)->pluck('type')->all());
-        $this->assertStringContainsString('disk full', Alert::query()->where('type', 'backup_missed')->value('title'));
+        $title = Alert::query()->where('type', 'backup_missed')->value('title');
+        $this->assertStringContainsString('disk full', $title);
+        $this->assertLessThanOrEqual(255, mb_strlen($title));
     }
 
     public function test_disk_and_certificate_thresholds_come_from_the_rules(): void

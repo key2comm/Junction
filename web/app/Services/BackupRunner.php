@@ -154,7 +154,11 @@ class BackupRunner
         return $backup;
     }
 
-    /** pg_dump of the app's database (the HA schema is the HA script's own, and not readable by the app). */
+    /**
+     * pg_dump of the app's database. Left out: the HA schema (the HA script's
+     * own) and Kamailio's (its role's own: call state only, recreated by the
+     * installer). Neither is readable by the app's role.
+     */
     protected function dumpDatabase(string $file): void
     {
         $db = config('database.connections.'.config('database.default'));
@@ -162,7 +166,7 @@ class BackupRunner
             throw new RuntimeException('backups need the PostgreSQL database.');
         }
         $this->exec(['pg_dump', '-h', (string) ($db['host'] ?? '127.0.0.1'), '-p', (string) ($db['port'] ?? 5432), '-U', (string) $db['username'],
-            '-d', (string) $db['database'], '--format=custom', '--exclude-schema=softswitch_ha', '-f', $file], ['PGPASSWORD' => (string) $db['password']]);
+            '-d', (string) $db['database'], '--format=custom', '--exclude-schema=softswitch_ha', '--exclude-schema=kamailio', '-f', $file], ['PGPASSWORD' => (string) $db['password']]);
     }
 
     private function pack(string $dir, string $out, string $password): void
