@@ -32,6 +32,7 @@ import {
     Percent,
     Phone,
     PhoneCall,
+    PhoneOff,
     Receipt,
     Route,
     ScrollText,
@@ -71,6 +72,7 @@ import { edit as backupSettings } from '@/routes/backups';
 import { index as systemHealth } from '@/routes/system-health';
 import { edit as certificate } from '@/routes/certificate';
 import { edit as clientDefaults } from '@/routes/client-defaults';
+import { edit as errorMessages } from '@/routes/error-messages';
 import { index as carrierRates } from '@/routes/carrier-rates';
 import { index as carriers } from '@/routes/carriers';
 import { index as cdrs } from '@/routes/cdrs';
@@ -168,6 +170,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
             { title: 'Branding', href: brandingSettings(), icon: Palette, area: 'settings' },
             { title: 'Call captures', href: capturesSettings(), icon: FileAudio, area: 'settings' },
             { title: 'Client defaults', href: clientDefaults(), icon: UserCog, area: 'settings' },
+            { title: 'Error messages', href: errorMessages(), icon: PhoneOff, area: 'settings' },
             { title: 'Email (SMTP)', href: email(), icon: Mail, area: 'settings' },
             { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
             { title: 'Backups', href: backupSettings(), icon: DatabaseBackup, area: 'settings' },

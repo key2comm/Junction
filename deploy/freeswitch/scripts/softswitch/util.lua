@@ -54,6 +54,7 @@ function M.new(session)
     -- PBX and DIDs
     unknown_extension    = "404 Not Found",
     did_deactivated      = "404 Not Found",
+    did_unassigned       = "404 Not Found",
     did_banned           = "403 Forbidden",
     outbound_not_allowed = "403 Forbidden",
   }
@@ -66,6 +67,41 @@ function M.new(session)
     if session:ready() then
       session:execute("respond", response)
     end
+  end
+
+  -- Settings -> Error messages: what a caller refused on a call to one of our
+  -- DIDs hears first, as early media (the call is never answered), then the
+  -- SIP error. Built-in messages are FreeSWITCH's own prompts; "custom" is an
+  -- uploaded recording in the greeting directory; "off" is the SIP error only.
+  local SORRY = "ivr/ivr-im_sorry.wav!ivr/ivr-call_cannot_be_completed_as_dialed.wav"
+  local BUILTIN_MESSAGES = {
+    did_unassigned   = SORRY .. "!ivr/ivr-please_check_number_try_again.wav",
+    did_deactivated  = SORRY .. "!ivr/ivr-please_check_number_try_again.wav",
+    did_banned       = SORRY,
+    account_inactive = SORRY,
+    blocked_number   = SORRY,
+    channel_limit    = SORRY .. "!ivr/ivr-please_try_again.wav",
+  }
+
+  function u.reject_with_message(reason)
+    u.setvar("softswitch_reject_reason", reason) -- recorded even if the caller hangs up during the message
+    if session:ready() and BUILTIN_MESSAGES[reason] then
+      local row = u.row(string.format("SELECT * FROM softswitch_error_message(%s)", M.lit(reason)))
+      local play
+      if row and row.mode == "custom" and row.file and row.file:match("^err%-[%a_]+%-%w+%.wav$") then
+        local path = (freeswitch.getGlobalVariable("softswitch_greeting_dir") or "") .. "/" .. row.file
+        local f = io.open(path, "rb")
+        if f then f:close(); play = path end
+      end
+      if not play and not (row and row.mode == "off") then
+        play = "file_string://" .. BUILTIN_MESSAGES[reason]
+      end
+      if play then
+        session:preAnswer()
+        session:execute("playback", play)
+      end
+    end
+    u.reject(reason)
   end
 
   -- A pooled database handle, or nil (logged) when PostgreSQL is unreachable.

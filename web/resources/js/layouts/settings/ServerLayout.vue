@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Server settings (admin only): the pages under the top menu's Settings item, as tabs of one card. */
 import { Link } from '@inertiajs/vue3';
-import { BadgeCheck, BellRing, BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
+import { BadgeCheck, BellRing, BrickWall, CalendarClock, DatabaseBackup, HeartPulse, ScrollText, FileAudio, KeyRound, Mail, Palette, PhoneOff, Receipt, ShieldCheck, Sparkles, UserCog, Users } from '@lucide/vue';
 import { computed } from 'vue';
 import { useAccess } from '@/composables/useAccess';
 import type { AdminArea } from '@/composables/useAccess';
@@ -20,6 +20,7 @@ import { edit as editCaptures } from '@/routes/captures';
 import { edit as editCertificate } from '@/routes/certificate';
 import { edit as editClientDefaults } from '@/routes/client-defaults';
 import { edit as editEmail } from '@/routes/email';
+import { edit as editErrorMessages } from '@/routes/error-messages';
 import { index as firewall } from '@/routes/firewall';
 import { index as reports } from '@/routes/reports';
 import { edit as editStirShaken } from '@/routes/stir-shaken';
@@ -34,6 +35,7 @@ const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof 
     { title: 'Branding', href: editBranding(), icon: Palette, area: 'settings' },
     { title: 'Call captures', href: editCaptures(), icon: FileAudio, area: 'settings' },
     { title: 'Client defaults', href: editClientDefaults(), icon: UserCog, area: 'settings' },
+    { title: 'Error messages', href: editErrorMessages(), icon: PhoneOff, area: 'settings' },
     { title: 'Email (SMTP)', href: editEmail(), icon: Mail, area: 'settings' },
     { title: 'Alert channels', href: alertChannels(), icon: BellRing, area: 'settings' },
     { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },

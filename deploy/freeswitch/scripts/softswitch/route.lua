@@ -65,23 +65,25 @@ if did then
   setvar("softswitch_destination", did.number)
   setvar("softswitch_did", did.number) -- the CDR shows the DID's provider as the carrier
   setvar("softswitch_language", did.language)
-  if did.status == "banned" then return u.reject("did_banned") end
-  if did.status ~= "active" then return u.reject("did_deactivated") end
-  if did.account_active ~= "t" then return u.reject("account_inactive") end
+  -- Refusals play the caller a message first (Settings -> Error messages).
+  if did.status == "banned" then return u.reject_with_message("did_banned") end
+  if did.status == "free" or not did.account_id then return u.reject_with_message("did_unassigned") end
+  if did.status ~= "active" then return u.reject_with_message("did_deactivated") end
+  if did.account_active ~= "t" then return u.reject_with_message("account_inactive") end
   -- The customer's blocked numbers: a caller it doesn't take calls from.
   local caller = var("caller_id_number") or var("sip_from_user") or ""
   if caller:match("^[%d%+%-%.%(%) ]+$") and #caller <= 32 then
     local row = u.row(string.format("SELECT softswitch_number_blocked(%d, %s, 'inbound') AS b", tonumber(did.account_id), lit(caller)))
-    if row and row.b == "t" then return u.reject("blocked_number") end
+    if row and row.b == "t" then return u.reject_with_message("blocked_number") end
   end
   -- The carrier providing the DID: its inbound concurrent call limit.
   if tonumber(did.provider_id) and tonumber(did.provider_max_inbound) then
     local endpoint = require "softswitch.endpoint"
     if not endpoint.count(session, "softswitch_carrier_in", did.provider_id, did.provider_max_inbound) then
-      return u.reject("channel_limit")
+      return u.reject_with_message("channel_limit")
     end
   end
-  if edge_limit then return u.reject(edge_limit) end
+  if edge_limit then return u.reject_with_message(edge_limit) end
   local pbx = require "softswitch.pbx"
   return pbx.inbound(session, u, tonumber(did.account_id), did.dest_type, did.dest_target)
 end
