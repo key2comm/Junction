@@ -472,7 +472,7 @@ class SelfTest extends Command
 
     private function freeDid(EventSocket $esl, string $ip): string
     {
-        $cdr = $this->placeCall($esl, $ip, self::FREE_DID, hold: 1, expectAnswer: false);
+        $cdr = $this->placeCall($esl, $ip, self::FREE_DID, hold: 1, expectAnswer: false, customer: false);
 
         $this->check($cdr->sip_code === 404, "SIP {$cdr->sip_code}, expected 404");
         $this->check($cdr->hangup_cause === 'did_unassigned', "reason {$cdr->hangup_cause}, expected did_unassigned");
