@@ -386,6 +386,66 @@ class RouterTest extends TestCase
         $this->assertSame('ok', $this->route(uuid: (string) Str::uuid())['status']);
     }
 
+    public function test_the_international_cap_limits_calls_per_hour(): void
+    {
+        $this->vendor('V', '0.01');
+        $this->rate($this->sell, '1', '0.01');
+        $this->vendor('N', '0.001', prefix: '1');
+        $this->customer->update(['intl_max_calls_hour' => 2]);
+        $call = fn (string $number = '442079460000', ?\DateTimeInterface $at = null) => app(Router::class)
+            ->route($this->customer->fresh(), $number, (string) Str::uuid(), $at);
+
+        $this->assertSame(['ok', 'ok'], [$call()['status'], $call()['status']]);
+        $refused = $call();
+        $this->assertSame(['reject', 'intl_call_cap'], [$refused['status'], $refused['reason']]);
+        $this->assertSame(2, DB::table('intl_cap_calls')->count(), 'refused calls are not counted');
+        $this->assertSame(2, $this->customer->fresh()->intlCapUsage()['calls'], 'shown on the account page');
+
+        // Canada/USA calls are neither counted nor capped.
+        $this->assertSame('ok', $call('12125550100')['status']);
+        $this->assertSame(2, DB::table('intl_cap_calls')->count());
+
+        // An hour later the calls no longer count.
+        $this->assertSame('ok', $call(at: now()->addMinutes(61))['status']);
+
+        // No cap: nothing is recorded.
+        $this->customer->update(['intl_max_calls_hour' => null]);
+        DB::table('intl_cap_calls')->delete();
+        $this->assertSame('ok', $call()['status']);
+        $this->assertSame(0, DB::table('intl_cap_calls')->count());
+    }
+
+    public function test_the_international_cap_limits_spend_per_hour(): void
+    {
+        $this->vendor('V', '0.01');
+        // $0.50 an hour at $0.05/min (60/60): a call may last 10 minutes.
+        $this->customer->update(['intl_max_spend_hour' => '0.50']);
+        $start = now();
+        $call = fn (\DateTimeInterface $at, ?string $uuid = null) => app(Router::class)
+            ->route($this->customer->fresh(), '442079460000', $uuid ?? (string) Str::uuid(), $at);
+
+        $first = (string) Str::uuid();
+        $this->assertSame(600, $call($start, $first)['max_duration']);
+        // Calls up at the same time are each checked against what has been spent so far.
+        $this->assertSame(600, $call($start)['max_duration']);
+
+        // Five minutes on, both calls have cost $0.25: the cap is reached.
+        $this->assertSame('intl_spend_cap', $call($start->copy()->addMinutes(5))['reason']);
+
+        // The first call ended after 2 minutes ($0.10): $0.15 is left, 3 minutes.
+        DB::table('intl_cap_calls')->where('uuid', $first)->update(['spent' => '0.10']);
+        $this->assertSame(180, $call($start->copy()->addMinutes(5))['max_duration']);
+
+        // Not enough left for the first minute.
+        DB::table('intl_cap_calls')->where('uuid', $first)->update(['spent' => '0.21']);
+        $this->assertSame('intl_spend_cap', $call($start->copy()->addMinutes(5))['reason']);
+
+        // The cap works with the built-in billing off too.
+        DB::table('intl_cap_calls')->delete();
+        \App\Support\Settings::put(['billing.enabled' => false]);
+        $this->assertSame(600, $call($start)['max_duration']);
+    }
+
     public function test_unposted_usage_counts_against_funds(): void
     {
         $this->vendor('V', '0.01');

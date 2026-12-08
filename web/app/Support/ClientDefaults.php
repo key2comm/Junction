@@ -30,6 +30,8 @@ final class ClientDefaults
         'routing_plan_id' => null,
         'max_channels' => null,
         'max_cps' => null,
+        'intl_max_calls_hour' => null,
+        'intl_max_spend_hour' => null,
         'billing_profile_id' => null,
         'tax_region' => null,
     ];
@@ -67,6 +69,8 @@ final class ClientDefaults
             'routing_plan_id' => ['nullable', 'integer', 'exists:routing_plans,id'],
             'max_channels' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'max_cps' => ['nullable', 'numeric', 'min:0.1', 'max:10000'],
+            'intl_max_calls_hour' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'intl_max_spend_hour' => ['nullable', 'numeric', 'min:0', 'max:9999999999'],
             'billing_profile_id' => ['nullable', 'integer', 'exists:billing_profiles,id'],
             'tax_region' => ['nullable', Rule::in(array_keys(TaxRegions::all()))],
         ];
@@ -80,10 +84,10 @@ final class ClientDefaults
             $value = $data[$field] ?? null;
             $values[$field] = $value === '' ? null : $value;
         }
-        foreach (['sell_rate_deck_id', 'routing_plan_id', 'max_channels', 'billing_profile_id'] as $int) {
+        foreach (['sell_rate_deck_id', 'routing_plan_id', 'max_channels', 'intl_max_calls_hour', 'billing_profile_id'] as $int) {
             $values[$int] = $values[$int] === null ? null : (int) $values[$int];
         }
-        foreach (['credit_limit', 'low_balance_threshold', 'max_cps'] as $number) {
+        foreach (['credit_limit', 'low_balance_threshold', 'max_cps', 'intl_max_spend_hour'] as $number) {
             $values[$number] = $values[$number] === null ? null : (string) $values[$number];
         }
         Settings::put([self::KEY => $values]);

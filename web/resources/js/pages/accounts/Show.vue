@@ -55,6 +55,9 @@ type Account = {
     notes: string | null;
     dialing_scope: 'nanp' | 'international' | 'countries';
     dialing_country_names: string[];
+    intl_max_calls_hour: number | null;
+    intl_max_spend_hour: string | null;
+    intl_cap_usage: { calls: number; spent: string } | null;
     sell_rate_deck: { id: number; name: string } | null;
     routing_plan: { id: number; name: string } | null;
 };
@@ -177,6 +180,20 @@ const select = 'form-select w-auto';
                             <span class="d-block small text-secondary">{{ account.dialing_country_names.join(', ') }}</span>
                         </template>
                         <template v-else>Canada and USA only</template>
+                    </dd>
+                    <dt class="text-secondary">International cap</dt>
+                    <dd>
+                        <template v-if="account.intl_max_calls_hour === null && account.intl_max_spend_hour === null">No limit</template>
+                        <template v-else>
+                            <template v-if="account.intl_max_calls_hour !== null">{{ account.intl_max_calls_hour }} calls</template>
+                            <template v-if="account.intl_max_calls_hour !== null && account.intl_max_spend_hour !== null">, </template>
+                            <template v-if="account.intl_max_spend_hour !== null">{{ Number(account.intl_max_spend_hour).toFixed(2) }} {{ account.currency }}</template>
+                            per hour
+                        </template>
+                        <span v-if="account.dialing_scope === 'nanp'" class="d-block small text-secondary">Applies once international calls are allowed.</span>
+                        <span v-else-if="account.intl_cap_usage" class="d-block small text-secondary">
+                            Last hour: {{ account.intl_cap_usage.calls }} calls, {{ Number(account.intl_cap_usage.spent).toFixed(2) }} {{ account.currency }}
+                        </span>
                     </dd>
                 </dl>
             </section>

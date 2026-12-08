@@ -180,6 +180,23 @@ class AlertsTest extends TestCase
         Mail::assertSent(AlertMail::class, 3);
     }
 
+    public function test_reaching_the_international_cap_opens_a_fraud_alert(): void
+    {
+        $this->cdr(['hangup_cause' => 'intl_call_cap', 'sip_code' => 403, 'destination' => '33144556677']);
+        $this->cdr(['hangup_cause' => 'intl_spend_cap', 'sip_code' => 403, 'destination' => '4930123456']);
+
+        $this->run_();
+
+        $alert = Alert::query()->where('type', 'intl_cap_reached')->sole();
+        $this->assertSame([$this->customer->id, 'critical', 2], [$alert->account_id, $alert->severity, $alert->details['calls']]);
+        $this->assertStringContainsString('CUST: 2 call(s) refused with 403 intl_', $alert->title);
+
+        // A fraud alert: it stays after the refusals stop, until an admin handles it.
+        Cdr::query()->update(['started_at' => now()->subHour()]);
+        $this->run_();
+        $this->assertSame('open', $alert->fresh()->status);
+    }
+
     public function test_fraud_alerts_stay_until_handled_and_can_recur(): void
     {
         $this->cdr(['sell_cost' => '100']);

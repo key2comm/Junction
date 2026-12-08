@@ -177,7 +177,7 @@ final class SummaryReport
             SELECT coalesce(a.name || ' (' || a.code || ')', 'Unknown') AS customer, c.hangup_cause AS reason, count(*) AS calls
             FROM cdrs c LEFT JOIN accounts a ON a.id = c.customer_account_id
             WHERE c.started_at >= ? AND c.started_at < ?
-              AND c.hangup_cause IN ('blocked_destination', 'blocked_number', 'destination_not_allowed', 'insufficient_funds', 'channel_limit', 'account_inactive')
+              AND c.hangup_cause IN ('blocked_destination', 'blocked_number', 'destination_not_allowed', 'insufficient_funds', 'channel_limit', 'account_inactive', 'intl_call_cap', 'intl_spend_cap')
             GROUP BY 1, 2 ORDER BY calls DESC LIMIT 8
             SQL, [$from, $to]);
         $short = DB::select(<<<'SQL'

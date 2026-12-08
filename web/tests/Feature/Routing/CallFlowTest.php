@@ -124,6 +124,18 @@ class CallFlowTest extends TestCase
         $this->assertSame(0, DB::table('active_calls')->count());
     }
 
+    public function test_the_international_cap_counts_a_finished_call_at_its_sell_cost(): void
+    {
+        $this->customer->update(['intl_max_spend_hour' => '5']);
+        $uuid = (string) Str::uuid();
+        $this->assertSame('ok', app(Router::class)->route($this->customer, '442079460000', $uuid)['status']);
+        $this->assertNull(DB::table('intl_cap_calls')->where('uuid', $uuid)->value('spent'));
+
+        $this->postCdr($this->xml($uuid))->assertOk();
+
+        $this->assertEquals(0.066, (float) DB::table('intl_cap_calls')->where('uuid', $uuid)->value('spent'));
+    }
+
     public function test_media_statistics_are_kept_for_both_legs(): void
     {
         $uuid = (string) Str::uuid();

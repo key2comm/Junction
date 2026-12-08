@@ -139,11 +139,12 @@ class AccountController extends Controller
             'account' => [
                 ...$account->only(['id', 'name', 'code', 'is_customer', 'is_vendor', 'currency', 'credit_limit',
                     'balance', 'vendor_balance', 'timezone', 'billing_email', 'noc_email', 'max_channels', 'max_cps', 'notes',
-                    'dialing_scope', 'dialing_countries']),
+                    'dialing_scope', 'dialing_countries', 'intl_max_calls_hour', 'intl_max_spend_hour']),
                 'status' => $account->status->value,
                 'billing_type' => $account->billing_type->value,
                 'available' => $account->availableFunds(),
                 'available_now' => $account->availableFundsNow(),
+                'intl_cap_usage' => $account->intlCapUsage(),
                 'low_balance_threshold' => $account->low_balance_threshold,
                 'low_balance_alerted_at' => $account->low_balance_alerted_at,
                 'sell_rate_deck' => $account->sellRateDeck?->only(['id', 'name']),
@@ -215,7 +216,8 @@ class AccountController extends Controller
             'account' => [
                 ...$account->only(['id', 'name', 'code', 'is_customer', 'is_vendor', 'currency', 'credit_limit', 'low_balance_threshold',
                     'timezone', 'billing_email', 'noc_email', 'sell_rate_deck_id', 'routing_plan_id', 'tax_region',
-                    'max_channels', 'max_cps', 'notes', 'dialing_scope', 'dialing_countries', 'stir_attest', 'stir_verify']),
+                    'max_channels', 'max_cps', 'notes', 'dialing_scope', 'dialing_countries', 'intl_max_calls_hour', 'intl_max_spend_hour',
+                    'stir_attest', 'stir_verify']),
                 'status' => $account->status->value,
                 'billing_type' => $account->billing_type->value,
                 ...($account->is_vendor ? self::carrierValues($account) : []),

@@ -63,7 +63,7 @@ class AccountsController extends Controller
         $current = [
             ...$account->only(['name', 'code', 'is_customer', 'is_vendor', 'currency', 'credit_limit', 'low_balance_threshold', 'timezone',
                 'billing_email', 'noc_email', 'sell_rate_deck_id', 'routing_plan_id', 'max_channels', 'max_cps', 'notes',
-                'dialing_scope', 'dialing_countries']),
+                'dialing_scope', 'dialing_countries', 'intl_max_calls_hour', 'intl_max_spend_hour']),
             'status' => $account->status->value,
             'billing_type' => $account->billing_type->value,
         ];

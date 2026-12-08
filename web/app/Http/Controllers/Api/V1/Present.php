@@ -59,6 +59,8 @@ final class Present
             'routing_plan_id' => $a->routing_plan_id,
             'max_channels' => $a->max_channels,
             'max_cps' => $a->max_cps,
+            'intl_max_calls_hour' => $a->intl_max_calls_hour,
+            'intl_max_spend_hour' => $a->intl_max_spend_hour,
             'notes' => $a->notes,
             'created_at' => self::t($a->created_at),
             'updated_at' => self::t($a->updated_at),

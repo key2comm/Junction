@@ -22,6 +22,8 @@ class Router
         'no_sell_rate' => "The customer's tariff has no rate for this destination.",
         'no_routing_plan' => 'The customer has no LCR group.',
         'insufficient_funds' => 'Not enough funds for the minimum billable duration.',
+        'intl_call_cap' => "The customer reached their limit of international calls per hour.",
+        'intl_spend_cap' => "The customer reached their limit of international spend per hour.",
         'no_route' => 'No enabled trunk with a gateway and a buy rate is routed for this destination.',
         'negative_margin' => 'Every routed carrier costs more than the sell rate.',
         'stir_failed' => "The caller's STIR/SHAKEN signature failed verification (438).",
