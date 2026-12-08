@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.6.1 (2026-12-08)
 
 ### Fixed
 - **Dashboard: Calls in progress now counts every call.** It counted only outbound customer calls, so inbound DID calls (and PBX calls) never showed. It now uses the same live view as the Live calls page and refreshes every 10 seconds (it was every 30).
