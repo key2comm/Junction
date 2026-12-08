@@ -96,4 +96,24 @@ class DashboardTest extends TestCase
         $customer = User::factory()->create(['account_id' => \App\Models\Account::factory()->create()->id]);
         $this->actingAs($customer)->get('/portal')->assertInertia(fn (Assert $p) => $p->where('version', null));
     }
+
+    public function test_calls_in_progress_include_inbound_calls_from_the_live_snapshot(): void
+    {
+        $user = User::factory()->create();
+        // Before any snapshot: the routed customer calls.
+        \Illuminate\Support\Facades\DB::table('active_calls')->insert(['uuid' => (string) \Illuminate\Support\Str::uuid(), 'account_id' => \App\Models\Account::factory()->create()->id,
+            'reserved' => 0, 'max_duration' => 60]);
+        $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $p) => $p->where('activeCalls', 1));
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::has(\App\Services\LiveCalls::WATCHING), 'the dashboard keeps snapshots coming');
+
+        // A fresh snapshot counts every call, inbound DID calls included.
+        \Illuminate\Support\Facades\Cache::put(\App\Services\LiveCalls::SNAPSHOT, ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'calls' => [
+            ['uuid' => 'a', 'direction' => 'customer'], ['uuid' => 'b', 'direction' => 'pbx_in'], ['uuid' => 'c', 'direction' => 'pbx_in'],
+        ]]);
+        $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $p) => $p->where('activeCalls', 3));
+
+        // A stale snapshot (the scheduler stopped) isn't trusted.
+        \Illuminate\Support\Facades\Cache::put(\App\Services\LiveCalls::SNAPSHOT, ['at' => gmdate('Y-m-d\TH:i:s\Z', time() - 120), 'calls' => [['uuid' => 'a']]]);
+        $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $p) => $p->where('activeCalls', 1));
+    }
 }
