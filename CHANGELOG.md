@@ -10,6 +10,8 @@
 
 ### Fixed
 - A call to a DID that isn't assigned to a customer (status Free) was recorded with the reason `did_deactivated`. It now has its own reason, `did_unassigned`.
+- **Backups failed since v2.5.0** with "permission denied for schema kamailio". Backups now leave out Kamailio's schema (only its temporary call state, which the installer recreates), as they already leave out the high-availability schema. **Run a backup after updating** (Settings → Backups → Run now) to make sure you have a recent one.
+- **One over-long alert title stopped every alert.** The *Backup missed* alert quoting that pg_dump error was too long to save, and the failure stopped the alert check each minute, so no other alert (fraud included) could open either. Alert titles are now cut to fit.
 
 ## v2.6.1 (2026-12-08)
 

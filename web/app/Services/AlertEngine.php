@@ -11,6 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -101,6 +102,8 @@ class AlertEngine
 
             $seen = [];
             foreach ($findings as $f) {
+                // A title quoting an error message can run long; the column holds 255.
+                $f['title'] = Str::limit((string) $f['title'], 250);
                 $seen[] = $f['key'];
                 $live = Alert::query()->where('key', $f['key'])->whereIn('status', ['open', 'acknowledged'])->first();
                 if ($live) {
