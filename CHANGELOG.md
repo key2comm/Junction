@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.6.0 (2026-12-07)
 
 ### Added
 - **International fraud cap per customer.** On the account form, under Dialing rules (and in Settings → Client defaults, for new customers): a maximum number of calls per hour, a maximum spend per hour (in the customer's currency, at their tariff's prices), or both, for calls outside Canada and the USA. Empty means no limit.
