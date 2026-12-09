@@ -145,6 +145,32 @@ class AccountsTest extends TestCase
         $this->assertSame([], $account->dialing_countries);
     }
 
+    public function test_burstable_lines_go_on_top_of_max_concurrent_calls(): void
+    {
+        $account = Account::factory()->create(['is_customer' => true]);
+
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['max_channels' => '10', 'burst_channels' => '10']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame([10, 10], [$account->fresh()->max_channels, $account->fresh()->burst_channels]);
+        $this->actingAs($this->admin)->get(route('accounts.show', $account))
+            ->assertInertia(fn (Assert $page) => $page->where('account.max_channels', 10)->where('account.burst_channels', 10));
+
+        // Empty means none (0), not unlimited.
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['max_channels' => '10', 'burst_channels' => '']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(0, $account->fresh()->burst_channels);
+
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['max_channels' => '10', 'burst_channels' => '-1']))
+            ->assertSessionHasErrors('burst_channels');
+        // Nothing to burst above without Max concurrent calls.
+        $this->actingAs($this->admin)
+            ->put(route('accounts.update', $account), $this->validAccount(['max_channels' => '', 'burst_channels' => '5']))
+            ->assertSessionHasErrors('burst_channels');
+    }
+
     public function test_balance_cannot_be_set_through_the_form(): void
     {
         $this->actingAs($this->admin)->post(route('accounts.store'), $this->validAccount(['balance' => '1000000']));

@@ -114,6 +114,9 @@ class SelfTest extends Command
                 'Dialing rules refuse other countries (403)' => fn () => $this->dialingRules($esl, $ip),
                 'International cap: a call over it is refused (403)' => fn () => $this->intlCap($esl, $ip),
                 'Channel limit: a second call is refused (503)' => fn () => $this->channelLimit($esl, $ip),
+                'Burstable lines: a call over the limit uses one, the next is refused (503)' => fn () => $this->burstLines($esl, $ip),
+                'Channel limit: a DID call counts with calls out (503)' => fn () => $this->inboundLimit($esl, $ip),
+                'Channel limit: a DID call forwarded out counts once' => fn () => $this->forwardCountsOnce($esl, $ip),
                 'CPS limit: a call too soon is refused (503)' => fn () => $this->cpsLimit($esl, $ip),
                 // Funds checks only apply while the built-in billing is on (Settings → Billing).
                 ...(Billing::enabled() ? [
@@ -265,6 +268,72 @@ class SelfTest extends Command
         $this->check($second->sip_code === 503, "second call: SIP {$second->sip_code}");
 
         return 'second call refused: 503, reason channel_limit';
+    }
+
+    /** One call + one burstable line: a second call goes through, a third is refused. */
+    private function burstLines(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_channels' => 1, 'burst_channels' => 1])->saveQuietly();
+        $third = null;
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
+                during: function () use ($esl, $ip, &$third) {
+                    $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
+                        during: function () use ($esl, $ip, &$third) {
+                            $third = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+                        });
+                });
+        } finally {
+            $customer->forceFill(['max_channels' => null, 'burst_channels' => 0])->saveQuietly();
+        }
+
+        $this->check($third?->hangup_cause === 'channel_limit', 'third call: reason '.($third?->hangup_cause ?? 'none'));
+        $this->check($third->sip_code === 503, "third call: SIP {$third->sip_code}");
+
+        return 'second call on the burstable line; third refused: 503, reason channel_limit';
+    }
+
+    /** One call at a time, in and out together: a call to the customer's DID while it has a call out is refused. */
+    private function inboundLimit(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_channels' => 1])->saveQuietly();
+        $in = null;
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
+                during: function () use ($esl, $ip, &$in) {
+                    $in = $this->placeCall($esl, $ip, self::DID, hold: 0, expectAnswer: false);
+                });
+        } finally {
+            $customer->forceFill(['max_channels' => null])->saveQuietly();
+        }
+
+        $this->check($in?->direction === 'pbx_in', 'DID call: direction '.($in?->direction ?? 'none'));
+        $this->check($in?->hangup_cause === 'channel_limit', 'DID call: reason '.($in?->hangup_cause ?? 'none'));
+        $this->check($in->sip_code === 503, "DID call: SIP {$in->sip_code}");
+
+        return 'DID call refused while a call was out: 503, reason channel_limit';
+    }
+
+    /** One call at a time: a DID call a device forwards out through LCR is still one call, not two. */
+    private function forwardCountsOnce(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $customer = $this->f['customer'];
+        $customer->forceFill(['max_channels' => 1])->saveQuietly();
+        try {
+            $cdr = $this->placeCall($esl, $ip, self::BUSY_DEVICE_DID, hold: 2, expectAnswer: true);
+        } finally {
+            $customer->forceFill(['max_channels' => null])->saveQuietly();
+        }
+
+        $this->check($cdr->direction === 'pbx_out', "direction {$cdr->direction}, expected pbx_out (forwarded)");
+        $this->check($cdr->hangup_cause !== 'channel_limit', 'the forward was refused by the channel limit');
+
+        return 'forwarded with a limit of 1';
     }
 
     /** One call per 10 seconds: a second call right after the first is refused. */

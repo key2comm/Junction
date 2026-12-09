@@ -64,7 +64,6 @@ end
 lcr.run(session, u, {
   account_id = account_id,
   number = number,
-  max_channels = caller.max_channels,
   max_cps = caller.max_cps,
   transcode = true,
   stir_attest = require("softswitch.stir").outbound(session, u, account_id),

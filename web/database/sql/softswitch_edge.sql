@@ -1,12 +1,15 @@
 -- The limits Kamailio (the SIP edge) counts for a new call from a carrier,
 -- across all FreeSWITCH nodes: one row per counter, the same ones route.lua
 -- and lcr.lua count, found the same way route.lua identifies the call:
---   1. one of our DIDs: its provider's inbound channel limit   carrier_in:<account>
+--   1. one of our DIDs: its provider's inbound channel limit,  carrier_in:<account>
+--      and (assigned and active) its customer's concurrent calls customer:<account>
 --   2. a customer by source IP (+ tech prefix): its limits      customer:<account>
 --   3. a customer's device by its receiving rules: the device's
 --      outbound and total limits, and the customer's            endpoint_out:<id>, endpoint:<id>, customer:<account>
 -- No rows: nothing to count (FreeSWITCH refuses unknown callers itself).
--- max_channels: concurrent calls (null: no limit). CPS as cps_calls calls per
+-- max_channels: concurrent calls (null: no limit). A customer's is Max concurrent
+-- calls plus its burstable lines (softswitch_account_lines), shared by its
+-- calls in and out. CPS as cps_calls calls per
 -- cps_window seconds ("2.5" CPS -> 2 per 1 s; "0.2" -> 1 per 5 s, like lcr.lua).
 CREATE OR REPLACE FUNCTION softswitch_edge_limits(p_ip inet, p_number text, p_from_host text, p_caller text)
 RETURNS TABLE (counter text, max_channels integer, cps_calls integer, cps_window integer)
@@ -21,12 +24,15 @@ BEGIN
         IF d.provider_id IS NOT NULL AND d.provider_max_inbound IS NOT NULL THEN
             RETURN QUERY SELECT 'carrier_in:' || d.provider_id, d.provider_max_inbound, NULL::integer, NULL::integer;
         END IF;
+        IF d.account_id IS NOT NULL AND d.status = 'active' AND d.account_active THEN
+            RETURN QUERY SELECT x.* FROM softswitch_edge_counter('customer:' || d.account_id, softswitch_account_lines(d.account_id), NULL) x;
+        END IF;
         RETURN;
     END IF;
 
     SELECT * INTO c FROM softswitch_identify(p_ip, p_number);
     IF FOUND THEN
-        RETURN QUERY SELECT x.* FROM softswitch_edge_counter('customer:' || c.account_id, c.max_channels, c.max_cps) x;
+        RETURN QUERY SELECT x.* FROM softswitch_edge_counter('customer:' || c.account_id, softswitch_account_lines(c.account_id), c.max_cps) x;
         RETURN;
     END IF;
 
@@ -34,7 +40,7 @@ BEGIN
     IF FOUND THEN
         RETURN QUERY SELECT 'endpoint_out:' || e.endpoint_id, e.max_outbound, NULL::integer, NULL::integer WHERE e.max_outbound IS NOT NULL;
         RETURN QUERY SELECT 'endpoint:' || e.endpoint_id, e.max_total, NULL::integer, NULL::integer WHERE e.max_total IS NOT NULL;
-        RETURN QUERY SELECT x.* FROM softswitch_edge_counter('customer:' || e.account_id, e.max_channels, e.max_cps) x;
+        RETURN QUERY SELECT x.* FROM softswitch_edge_counter('customer:' || e.account_id, softswitch_account_lines(e.account_id), e.max_cps) x;
     END IF;
 END
 $$;

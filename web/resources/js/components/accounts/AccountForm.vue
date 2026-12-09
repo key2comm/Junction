@@ -43,6 +43,7 @@ export type AccountFormValues = {
     sell_rate_deck_id: number | null;
     routing_plan_id: number | null;
     max_channels: number | null;
+    burst_channels: number;
     max_cps: string | null;
     notes: string | null;
     billing_profile_id: number | null;
@@ -236,7 +237,15 @@ const isNew = !props.account || !('id' in props.account);
             <div class="ss-grid gap-2">
                 <Label for="max_channels">Max concurrent calls</Label>
                 <Input id="max_channels" name="max_channels" type="number" min="1" :default-value="v.max_channels ?? ''" placeholder="Unlimited" />
+                <p class="small text-secondary mb-0">Calls in (on their DIDs) and out, counted together.</p>
                 <InputError :message="errors.max_channels" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="burst_channels">Burstable lines</Label>
+                <Input id="burst_channels" name="burst_channels" type="number" min="0" :default-value="v.burst_channels ?? 0" />
+                <p class="small text-secondary mb-0">Extra calls on top of Max concurrent calls when they get busy. 0 means none, not unlimited.</p>
+                <InputError :message="errors.burst_channels" />
             </div>
 
             <div class="ss-grid gap-2">

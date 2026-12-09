@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Burstable lines per customer.** On the account form, next to Max concurrent calls (and in Settings → Client defaults, for new customers): extra lines on top of Max concurrent calls, for customers who pay for room to burst when they get busy. For example, 10 concurrent calls + 10 burstable lines lets the customer have up to 20 calls at once. 0 means no extra lines, never unlimited. Without a Max concurrent calls, the customer has no limit and burstable lines don't apply. The account page shows the total ("10 + 10 burstable = 20 lines"), and so does the customer portal. To bill the monthly fee, create a monthly item under Billing → Billing items (for example "Burstable line") and add it to the customer's bill.
+  - The self-test has new scenarios: a call over Max concurrent calls uses a burstable line and the next one is refused, a DID call counts with calls out, and a DID call forwarded out counts only once.
+
+### Changed
+- **Max concurrent calls now counts calls in as well as calls out.** Calls to a customer's DIDs now count against its limit (Max concurrent calls + burstable lines), together with its calls out; before, only calls out counted. A call over the limit is refused with 503 and the reason `channel_limit`, and the caller hears the "Too many calls" message (Settings → Error messages). A DID call forwarded out (to a phone number, by a device) counts once. **Check customers that receive DID calls before updating:** if their Max concurrent calls was sized for calls out only, raise it or add burstable lines.
+- The customer portal's *Calls in progress* now counts calls in as well as out, like the admin dashboard.
+
 ## v2.7.0 (2026-12-08)
 
 ### Added

@@ -9,7 +9,6 @@ use App\Models\Alert;
 use App\Models\Invoice;
 use App\Models\VendorInvoice;
 use App\Services\HighAvailability;
-use App\Services\LiveCalls;
 use App\Services\MailSettings;
 use App\Services\SystemStats;
 use App\Services\UpdateCheck;
@@ -20,7 +19,6 @@ use App\Support\CdrFilters;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -42,9 +40,8 @@ class DashboardController extends Controller
 
         return Inertia::render('Dashboard', [
             'last24h' => $last24h,
-            // activeCalls, today, month, week, hours: in the viewer's own time zone (Settings → Profile).
+            // activeCalls (in and out, live), today, month, week, hours: in the viewer's own time zone (Settings → Profile).
             ...(new CallStats($request->user()->timezone ?: 'UTC'))->all(),
-            'activeCalls' => self::callsInProgress(),
             'system' => SystemStats::current(),
             'host' => app(SystemStats::class)->host(),
             'update' => UpdateCheck::last(),
@@ -70,22 +67,5 @@ class DashboardController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Checking GitHub for a newer version…']);
 
         return back();
-    }
-
-    /**
-     * Calls in progress of every kind (customer, DID, PBX) from the live calls
-     * snapshot, which the scheduler refreshes every 5 s while someone looks.
-     * active_calls only holds routed customer calls, so it is only the
-     * fallback until the first snapshot after the page opens.
-     */
-    private static function callsInProgress(): int
-    {
-        LiveCalls::watch();
-        $snapshot = LiveCalls::snapshot();
-        if ($snapshot['at'] && CarbonImmutable::parse($snapshot['at'])->greaterThan(now()->subSeconds(30))) {
-            return count($snapshot['calls']);
-        }
-
-        return DB::table('active_calls')->count();
     }
 }

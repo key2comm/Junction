@@ -29,6 +29,7 @@ const props = defineProps<{
         low_balance_threshold: string | null;
         low_balance_alerted_at: string | null;
         max_channels: number | null;
+        burst_channels: number;
         max_cps: string | null;
     };
     activeCalls: number;
@@ -47,6 +48,15 @@ const billing = useBilling();
 const m = (v: string) => money(v, props.account.currency);
 const duration = (s: number | null) => (s === null ? '—' : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
 const n = (v: number) => v.toLocaleString();
+// Concurrent calls (in and out together): Max concurrent calls plus burstable lines; null: no limit.
+const lines = computed(() => (props.account.max_channels === null ? null : props.account.max_channels + (props.account.burst_channels ?? 0)));
+const linesText = computed(() => {
+    const a = props.account;
+    if (a.max_channels === null) return 'Unlimited concurrent calls';
+    return a.burst_channels > 0
+        ? `${n(a.max_channels)} concurrent calls + ${n(a.burst_channels)} burstable`
+        : `${n(a.max_channels)} concurrent calls`;
+});
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 // Call figures refresh on their own.
@@ -78,7 +88,7 @@ const failed24h = computed(() => props.last24h.calls - props.last24h.answered);
         </p>
 
         <p v-if="!billing" class="text-secondary">
-            Limits: {{ account.max_channels ?? 'unlimited' }} concurrent calls · {{ account.max_cps ?? 'unlimited' }} calls/second
+            Limits: {{ linesText }} · {{ account.max_cps ?? 'unlimited' }} calls/second
         </p>
         <div v-else class="ss-grid gap-3 ss-cols-sm-3">
             <div class="card card-body">
@@ -94,7 +104,7 @@ const failed24h = computed(() => props.last24h.calls - props.last24h.answered);
                 <p class="small text-secondary">Credit limit</p>
                 <p class="fs-1 fw-semibold tabular-nums">{{ m(account.credit_limit) }}</p>
                 <p class="small text-secondary">
-                    {{ account.max_channels ?? 'Unlimited' }} concurrent calls · {{ account.max_cps ?? 'unlimited' }} calls/second
+                    {{ linesText }} · {{ account.max_cps ?? 'unlimited' }} calls/second
                 </p>
             </div>
         </div>
@@ -107,7 +117,7 @@ const failed24h = computed(() => props.last24h.calls - props.last24h.answered);
                     <div>
                         <p class="small text-secondary mb-1">Calls in progress</p>
                         <p class="fs-1 fw-semibold tabular-nums lh-1 mb-1">{{ n(activeCalls) }}</p>
-                        <p v-if="account.max_channels" class="small text-secondary mb-0">of {{ n(account.max_channels) }} allowed</p>
+                        <p v-if="lines !== null" class="small text-secondary mb-0">of {{ n(lines) }} allowed (in and out)</p>
                     </div>
                 </div>
             </div>
