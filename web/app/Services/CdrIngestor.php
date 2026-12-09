@@ -64,7 +64,9 @@ class CdrIngestor
         $int = fn (?string $value) => $value !== null && is_numeric($value) ? (int) $value : null;
 
         $started = $time($var('start_uepoch')) ?? CarbonImmutable::now();
-        $answered = $time($var('answer_uepoch'));
+        // A refused DID call whose error message played on an answered call
+        // (Settings → Error messages) is still a refused call, not an answered one.
+        $answered = $var('softswitch_message_answered') === 'true' ? null : $time($var('answer_uepoch'));
         $ended = $time($var('end_uepoch'));
         // Billable time is the bridged (answered) duration of the customer leg.
         $billsec = $answered ? max(0, (int) $var('billsec')) : 0;

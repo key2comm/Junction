@@ -16,7 +16,7 @@ type Message = {
     has_file: boolean;
 };
 
-defineProps<{ messages: Message[] }>();
+defineProps<{ answer: boolean; messages: Message[] }>();
 
 defineOptions({ layout: { breadcrumbs: [{ title: 'Error messages', href: edit() }] } });
 </script>
@@ -30,8 +30,35 @@ defineOptions({ layout: { breadcrumbs: [{ title: 'Error messages', href: edit() 
         <Heading
             variant="small"
             title="Error messages"
-            description="What a caller hears when a call to one of your DIDs is refused. The message plays before the call is refused with its SIP error; the call is never answered, so the caller isn't charged. Calls from customers to other numbers are refused with the SIP error only, so their carriers can try another route right away."
+            description="What a caller hears when a call to one of your DIDs is refused. Calls from customers to other numbers are refused with the SIP error only, so their carriers can try another route right away."
         />
+
+        <Form v-bind="ErrorMessagesController.playback.form()" class="card card-body ss-stack-3" v-slot="{ errors, processing }">
+            <div>
+                <h2 class="fs-3 fw-semibold mb-1">How messages play</h2>
+                <p class="small text-secondary mb-0">The call record shows a refused call either way, with its reason and SIP error.</p>
+            </div>
+            <div class="ss-stack-2">
+                <label class="form-check mb-0">
+                    <input type="radio" name="answer" value="1" class="form-check-input" :checked="answer" />
+                    <span class="form-check-label">
+                        Answer the call, wait a second, play the message, then hang up
+                        <span class="d-block small text-secondary">Every carrier passes the message on. The caller's phone company sees a short answered call.</span>
+                    </span>
+                </label>
+                <label class="form-check mb-0">
+                    <input type="radio" name="answer" value="0" class="form-check-input" :checked="!answer" />
+                    <span class="form-check-label">
+                        Play it before answering (early media), then send the SIP error
+                        <span class="d-block small text-secondary">The call is never answered, but many carriers ignore early media: the caller hears ringing instead, and the carrier may retry the call.</span>
+                    </span>
+                </label>
+                <InputError :message="errors.answer" />
+            </div>
+            <div>
+                <Button :disabled="processing">Save</Button>
+            </div>
+        </Form>
 
         <Form
             v-for="m in messages"

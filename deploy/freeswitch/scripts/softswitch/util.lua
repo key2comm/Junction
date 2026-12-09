@@ -70,9 +70,16 @@ function M.new(session)
   end
 
   -- Settings -> Error messages: what a caller refused on a call to one of our
-  -- DIDs hears first, as early media (the call is never answered), then the
-  -- SIP error. Built-in messages are FreeSWITCH's own prompts; "custom" is an
-  -- uploaded recording in the greeting directory; "off" is the SIP error only.
+  -- DIDs hears first. Built-in messages are FreeSWITCH's own prompts; "custom"
+  -- is an uploaded recording in the greeting directory; "off" is the SIP error
+  -- only. softswitch_error_answer() says how it plays:
+  --   answered (default): answer, wait a second, play it, hang up. Every carrier
+  --     passes the audio; the CDR still shows a refused call (not answered).
+  --   early media: play it before the SIP error, never answered. Some carriers
+  --     ignore early media and play their own ringing (and retry the call).
+
+  -- The hangup cause after an answered message, for the SIP error it stands for.
+  local HANGUP_CAUSE = { ["403"] = "CALL_REJECTED", ["404"] = "UNALLOCATED_NUMBER", ["503"] = "NORMAL_TEMPORARY_FAILURE" }
   local SORRY = "ivr/ivr-im_sorry.wav!ivr/ivr-call_cannot_be_completed_as_dialed.wav"
   local BUILTIN_MESSAGES = {
     did_unassigned   = SORRY .. "!ivr/ivr-please_check_number_try_again.wav",
@@ -97,6 +104,19 @@ function M.new(session)
         play = "file_string://" .. BUILTIN_MESSAGES[reason]
       end
       if play then
+        local answer = u.row("SELECT softswitch_error_answer() AS a")
+        if answer and answer.a == "t" then
+          local response = REJECT[reason] or "503 Service Unavailable"
+          u.setvar("softswitch_message_answered", "true") -- the CDR records it as refused, not answered
+          u.setvar("softswitch_sip_code", response:match("^(%d+)"))
+          u.log("NOTICE", "rejected: " .. reason .. " (" .. response .. "), message played on an answered call")
+          session:answer()
+          session:sleep(1000)
+          if session:ready() then session:execute("playback", play) end
+          if session:ready() then session:sleep(500) end
+          if session:ready() then session:hangup(HANGUP_CAUSE[response:match("^(%d+)")] or "NORMAL_CLEARING") end
+          return
+        end
         session:preAnswer()
         session:execute("playback", play)
       end

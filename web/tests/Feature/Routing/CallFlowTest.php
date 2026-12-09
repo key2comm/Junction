@@ -231,6 +231,13 @@ class CallFlowTest extends TestCase
         $this->assertSame('internal', Cdr::query()->where('uuid', $local)->sole()->flow());
         $this->assertSame('incoming_forwarded', (new Cdr(['direction' => 'pbx_out', 'did' => '14163246990']))->flow());
 
+        // A refused DID call whose error message played on an answered call is still refused, not answered.
+        $this->postCdr($this->xml($msg = (string) Str::uuid(), ['softswitch_direction' => 'pbx_in', 'softswitch_did' => '14163246990',
+            'softswitch_reject_reason' => 'did_deactivated', 'softswitch_sip_code' => '404', 'softswitch_message_answered' => 'true',
+            'softswitch_sell_rate_id' => '', 'softswitch_trunk_id' => '', 'softswitch_gateway_id' => '', 'softswitch_buy_rate_id' => '', 'softswitch_attempts' => '[]'], 7))->assertOk();
+        $cdr = Cdr::query()->where('uuid', $msg)->sole();
+        $this->assertSame([null, 0, 404, 'did_deactivated'], [$cdr->answered_at, $cdr->billsec, $cdr->sip_code, $cdr->hangup_cause]);
+
         // The ringing extension's own leg, and anything unknown.
         $this->postCdr($this->xml($leg = (string) Str::uuid(), ['softswitch_pbx_leg' => 'true']))->assertOk();
         $this->assertFalse(Cdr::query()->where('uuid', $leg)->exists());

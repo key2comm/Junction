@@ -157,6 +157,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // What callers hear when a call to one of our DIDs is refused.
     Route::get('settings/error-messages', [ErrorMessagesController::class, 'edit'])->middleware('admin')->name('error-messages.edit');
+    Route::put('settings/error-messages', [ErrorMessagesController::class, 'playback'])->middleware('admin')->name('error-messages.playback');
     Route::post('settings/error-messages/{reason}', [ErrorMessagesController::class, 'update'])->middleware('admin')->name('error-messages.update'); // POST: carries a file upload
     Route::get('settings/error-messages/{reason}/audio', [ErrorMessagesController::class, 'audio'])->middleware('admin')->name('error-messages.audio');
 

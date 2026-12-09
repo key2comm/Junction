@@ -23,6 +23,7 @@ use App\Services\Freeswitch\GatewaySync;
 use App\Services\Freeswitch\PbxSync;
 use App\Services\Router;
 use App\Support\Billing;
+use App\Support\Settings;
 use App\Support\SipWebSocketProbe;
 use Closure;
 use Illuminate\Console\Command;
@@ -305,7 +306,8 @@ class SelfTest extends Command
         try {
             $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
                 during: function () use ($esl, $ip, &$in) {
-                    $in = $this->placeCall($esl, $ip, self::DID, hold: 0, expectAnswer: false);
+                    $answered = $this->messageAnswered('channel_limit');
+                    $in = $this->placeCall($esl, $ip, self::DID, hold: 30, expectAnswer: $answered, expectRemoteHangup: $answered);
                 });
         } finally {
             $customer->forceFill(['max_channels' => null])->saveQuietly();
@@ -531,7 +533,8 @@ class SelfTest extends Command
 
     private function bannedDid(EventSocket $esl, string $ip): string
     {
-        $cdr = $this->placeCall($esl, $ip, self::BANNED_DID, hold: 1, expectAnswer: false);
+        $answered = $this->messageAnswered('did_banned');
+        $cdr = $this->placeCall($esl, $ip, self::BANNED_DID, hold: 30, expectAnswer: $answered, expectRemoteHangup: $answered);
 
         $this->check($cdr->sip_code === 403, "SIP {$cdr->sip_code}, expected 403");
         $this->check($cdr->hangup_cause === 'did_banned', "reason {$cdr->hangup_cause}, expected did_banned");
@@ -541,19 +544,30 @@ class SelfTest extends Command
 
     private function freeDid(EventSocket $esl, string $ip): string
     {
-        $cdr = $this->placeCall($esl, $ip, self::FREE_DID, hold: 1, expectAnswer: false, customer: false);
+        $answered = $this->messageAnswered('did_unassigned');
+        $cdr = $this->placeCall($esl, $ip, self::FREE_DID, hold: 30, expectAnswer: $answered, expectRemoteHangup: $answered, customer: false);
 
         $this->check($cdr->sip_code === 404, "SIP {$cdr->sip_code}, expected 404");
         $this->check($cdr->hangup_cause === 'did_unassigned', "reason {$cdr->hangup_cause}, expected did_unassigned");
-        $this->check($cdr->answered_at === null, 'the call was answered');
-        // Settings → Error messages: the message plays as early media (the built-in one is about 4 seconds).
+        // Recorded as refused, even when the message played on an answered call.
+        $this->check($cdr->answered_at === null && $cdr->billsec === 0, 'the call was recorded as answered');
         if ((ErrorMessage::query()->find('did_unassigned')->mode ?? 'builtin') === 'off') {
             return '404, reason did_unassigned (its error message is off)';
         }
+        // Settings → Error messages: the built-in message is about 4 seconds.
         $seconds = $cdr->started_at && $cdr->ended_at ? (int) $cdr->started_at->diffInSeconds($cdr->ended_at) : 0;
-        $this->check($cdr->pdd_ms !== null && $seconds >= 2, 'no message played (early media: '.($cdr->pdd_ms === null ? 'none' : 'yes').", {$seconds}s)");
+        $this->check($cdr->pdd_ms !== null && $seconds >= 2, "no message played ({$seconds}s)");
 
-        return "message played ({$seconds}s of early media), then 404, reason did_unassigned";
+        return $answered
+            ? "answered, message played, hung up after {$seconds}s; recorded as refused: 404, reason did_unassigned"
+            : "message played ({$seconds}s of early media), then 404, reason did_unassigned";
+    }
+
+    /** Settings → Error messages: does a refusal for this reason answer the call to play its message? */
+    private function messageAnswered(string $reason): bool
+    {
+        return (bool) Settings::get(ErrorMessage::ANSWER, true)
+            && (ErrorMessage::query()->find($reason)->mode ?? 'builtin') !== 'off';
     }
 
     private function deviceDid(EventSocket $esl, string $ip): string
