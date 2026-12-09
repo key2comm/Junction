@@ -390,10 +390,14 @@ class SelfTest extends Command
         $customer = $this->f['customer'];
         $customer->update(['dialing_scope' => 'nanp']);
         try {
-            $cdr = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+            // Settings → Error messages: its message may play on an answered call first.
+            $answered = $this->messageAnswered('destination_not_allowed');
+            $cdr = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 30, expectAnswer: $answered, expectRemoteHangup: $answered);
         } finally {
             $customer->update(['dialing_scope' => 'international']);
         }
+        $this->check($cdr->answered_at === null && $cdr->billsec === 0 && bccomp((string) ($cdr->sell_cost ?? '0'), '0', 6) === 0,
+            'the refused call was recorded as answered or billed');
         $this->check($cdr->hangup_cause === 'destination_not_allowed', "reason {$cdr->hangup_cause}");
         $this->check($cdr->sip_code === 403, "SIP {$cdr->sip_code}");
         $this->check($cdr->attempts === 0, 'a carrier was tried');

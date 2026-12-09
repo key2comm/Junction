@@ -118,6 +118,9 @@ function M.run(session, u, ctx)
   setvar("softswitch_destination", first.destination)
   setvar("softswitch_sell_rate_id", first.sell_rate_id)
   if first.status ~= "ok" then
+    -- Outside the customer's dialing rules: no other route would take it, so the
+    -- caller hears why (Settings -> Error messages). Other refusals: the SIP error only.
+    if first.reason == "destination_not_allowed" then return u.reject_with_message(first.reason) end
     return u.reject(first.reason)
   end
   local max_duration = tonumber(first.max_duration)
