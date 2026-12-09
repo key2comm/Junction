@@ -44,6 +44,22 @@ class ErrorMessagesTest extends TestCase
         $this->assertSame(['builtin', null], $this->forSwitch('did_unassigned'));
     }
 
+    public function test_messages_play_on_an_answered_call_unless_set_to_early_media(): void
+    {
+        $admin = User::factory()->create();
+        $this->actingAs($admin)->get(route('error-messages.edit'))->assertInertia(fn (Assert $p) => $p->where('answer', true));
+        $this->assertTrue((bool) DB::scalar('SELECT softswitch_error_answer()'));
+
+        $this->actingAs($admin)->put(route('error-messages.playback'), ['answer' => '0'])->assertSessionHasNoErrors()->assertRedirect(route('error-messages.edit'));
+        $this->assertFalse((bool) DB::scalar('SELECT softswitch_error_answer()'));
+        $this->actingAs($admin)->get(route('error-messages.edit'))->assertInertia(fn (Assert $p) => $p->where('answer', false));
+
+        $this->actingAs($admin)->put(route('error-messages.playback'), ['answer' => '1'])->assertSessionHasNoErrors();
+        $this->assertTrue((bool) DB::scalar('SELECT softswitch_error_answer()'));
+        $this->actingAs($admin)->put(route('error-messages.playback'), ['answer' => 'maybe'])->assertSessionHasErrors('answer');
+        $this->assertFalse((bool) DB::scalar("SELECT has_function_privilege('public', 'softswitch_error_answer()', 'EXECUTE')"));
+    }
+
     public function test_a_recording_can_be_uploaded_replaced_and_turned_off(): void
     {
         Storage::fake('local');

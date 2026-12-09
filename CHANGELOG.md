@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Error messages now play on an answered call by default.** Many carriers ignore early media: they play their own ringing to the caller instead of the message, and some retry the call when it's refused, so the caller hears ringing for a long time. The switch now answers the refused DID call, waits a second, plays the message and hangs up, so every carrier passes it on. The call record still shows a refused call (not answered, nothing billed) with its reason and SIP error. The caller's phone company sees a short answered call. To keep the old behaviour, choose *Play it before answering (early media)* at the top of Settings → Error messages.
+
 ## v2.8.0 (2026-12-08)
 
 ### Added

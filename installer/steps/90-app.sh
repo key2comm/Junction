@@ -202,6 +202,7 @@ runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" <<-SQL
 	GRANT EXECUTE ON FUNCTION softswitch_pbx_dial(bigint, text) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_did(text) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_error_message(text) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_error_answer() TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_account_lines(bigint) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_number_blocked(bigint, text, text) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_endpoint(bigint) TO "$SS_FS_DB_USER";

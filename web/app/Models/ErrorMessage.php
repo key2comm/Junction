@@ -23,6 +23,9 @@ class ErrorMessage extends Model
     /** Uploaded recordings, on the local disk (copied to FreeSWITCH by PbxSync). */
     public const PATH = 'error-messages';
 
+    /** app_settings key: play messages on an answered call (true, the default) or as early media. */
+    public const ANSWER = 'error_messages.answer';
+
     public const MODES = ['builtin', 'custom', 'off'];
 
     private const SORRY = "I'm sorry, your call cannot be completed as dialed.";

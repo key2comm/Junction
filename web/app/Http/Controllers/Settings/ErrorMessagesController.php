@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\PbxController;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncSwitchConfig;
 use App\Models\ErrorMessage;
+use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -24,12 +25,23 @@ class ErrorMessagesController extends Controller
         $saved = ErrorMessage::query()->get()->keyBy('reason');
 
         return Inertia::render('settings/ErrorMessages', [
+            'answer' => (bool) Settings::get(ErrorMessage::ANSWER, true),
             'messages' => collect(ErrorMessage::REASONS)->map(fn (array $r, string $reason) => [
                 'reason' => $reason, ...$r,
                 'mode' => $saved[$reason]->mode ?? 'builtin',
                 'has_file' => (bool) ($saved[$reason]->file ?? null),
             ])->values(),
         ]);
+    }
+
+    /** How the messages play: on an answered call (the default), or as early media. */
+    public function playback(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['answer' => ['required', 'boolean']]);
+        Settings::put([ErrorMessage::ANSWER => (bool) $data['answer']]); // read by softswitch_error_answer()
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Error messages: saved.']);
+
+        return to_route('error-messages.edit');
     }
 
     public function update(Request $request, string $reason): RedirectResponse
