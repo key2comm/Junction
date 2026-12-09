@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.8.0 (2026-12-08)
 
 ### Added
 - **Burstable lines per customer.** On the account form, next to Max concurrent calls (and in Settings → Client defaults, for new customers): extra lines on top of Max concurrent calls, for customers who pay for room to burst when they get busy. For example, 10 concurrent calls + 10 burstable lines lets the customer have up to 20 calls at once. 0 means no extra lines, never unlimited. Without a Max concurrent calls, the customer has no limit and burstable lines don't apply. The account page shows the total ("10 + 10 burstable = 20 lines"), and so does the customer portal. To bill the monthly fee, create a monthly item under Billing → Billing items (for example "Burstable line") and add it to the customer's bill.
