@@ -21,6 +21,7 @@ type Defaults = {
     sell_rate_deck_id: number | null;
     routing_plan_id: number | null;
     max_channels: number | null;
+    burst_channels: number;
     max_cps: string | null;
     intl_max_calls_hour: number | null;
     intl_max_spend_hour: string | null;
@@ -93,6 +94,13 @@ const tariffCurrency = computed(() => props.options.rateDecks.find((d) => d.id =
                 <Label for="max_channels">Max concurrent calls</Label>
                 <Input id="max_channels" name="max_channels" type="number" min="1" :default-value="defaults.max_channels ?? ''" placeholder="Unlimited" />
                 <InputError :message="errors.max_channels" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="burst_channels">Burstable lines</Label>
+                <Input id="burst_channels" name="burst_channels" type="number" min="0" :default-value="defaults.burst_channels ?? 0" />
+                <p class="small text-secondary mb-0">On top of Max concurrent calls. 0 means none, not unlimited.</p>
+                <InputError :message="errors.burst_channels" />
             </div>
 
             <div class="ss-grid gap-2">

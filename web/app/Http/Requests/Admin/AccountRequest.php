@@ -50,8 +50,12 @@ class AccountRequest extends FormRequest
         // Dialing rules: a form that sends a scope but no countries means none.
         $dialing = array_key_exists('dialing_scope', $input) && ! isset($input['dialing_countries']) ? ['dialing_countries' => []] : [];
 
+        // Burstable lines: empty means none (0), never "unlimited".
+        $burst = array_key_exists('burst_channels', $input) && in_array($input['burst_channels'], [null, ''], true) ? ['burst_channels' => 0] : [];
+
         return [
             ...$dialing,
+            ...$burst,
             'code' => strtoupper(trim((string) ($input['code'] ?? ''))),
             'currency' => strtoupper(trim((string) ($input['currency'] ?? Currencies::DEFAULT))),
             'is_customer' => $role !== null ? $role === 'customer' : $bool($input['is_customer'] ?? false),
@@ -78,6 +82,8 @@ class AccountRequest extends FormRequest
             'routing_plan_id' => ['nullable', 'integer', 'exists:routing_plans,id'],
             'max_channels' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'max_cps' => ['nullable', 'numeric', 'min:0.1', 'max:10000'],
+            // Burstable lines (customers): extra concurrent calls on top of max_channels (0: none).
+            'burst_channels' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000'],
             'notes' => ['nullable', 'string', 'max:5000'],
             // Billing → Billing profiles (customers): the plan whose items go on their bill.
             'billing_profile_id' => ['sometimes', 'nullable', 'integer', 'exists:billing_profiles,id'],
@@ -110,6 +116,10 @@ class AccountRequest extends FormRequest
         }
         if (($data['dialing_scope'] ?? null) === 'countries' && empty($data['dialing_countries'])) {
             $validator->errors()->add('dialing_countries', 'Choose at least one country.');
+        }
+        // Without Max concurrent calls the customer has no limit, so there is nothing to burst above.
+        if (array_key_exists('max_channels', $data) && in_array($data['max_channels'], [null, ''], true) && (int) ($data['burst_channels'] ?? 0) > 0) {
+            $validator->errors()->add('burst_channels', 'Set Max concurrent calls first: without it there is no limit to burst above.');
         }
     }
 

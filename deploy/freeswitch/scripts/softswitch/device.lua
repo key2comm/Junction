@@ -50,7 +50,6 @@ end
 lcr.run(session, u, {
   account_id = tonumber(dev.account_id),
   number = number,
-  max_channels = dev.max_channels,
   max_cps = dev.max_cps,
   transcode = true,
   -- These calls reach FreeSWITCH on the PBX port, not through Kamailio: the

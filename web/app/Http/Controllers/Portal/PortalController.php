@@ -42,7 +42,7 @@ class PortalController extends Controller
 
         return Inertia::render('portal/Overview', [
             'account' => [
-                ...$account->only(['code', 'name', 'currency', 'balance', 'credit_limit', 'timezone', 'low_balance_threshold', 'low_balance_alerted_at', 'max_channels', 'max_cps']),
+                ...$account->only(['code', 'name', 'currency', 'balance', 'credit_limit', 'timezone', 'low_balance_threshold', 'low_balance_alerted_at', 'max_channels', 'burst_channels', 'max_cps']),
                 'status' => $account->status->value,
                 'billing_type' => $account->billing_type->value,
                 'available_now' => $account->availableFundsNow(),

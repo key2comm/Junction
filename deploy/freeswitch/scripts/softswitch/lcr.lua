@@ -4,10 +4,13 @@
 
     lcr.run(session, u, ctx)
       u   = util.new(session)
-      ctx = { account_id, number, max_channels, max_cps, transcode, stir_attest, edge_counted, counters }
+      ctx = { account_id, number, max_cps, transcode, stir_attest, edge_counted, counters }
+      The account's concurrent calls limit is read here (softswitch_account_lines:
+        Max concurrent calls + burstable lines), shared with its calls in (route.lua)
       stir_attest: sign the vendor legs at this STIR/SHAKEN attestation (A/B/C; stir.lua)
       edge_counted: Kamailio already counted this call against the customer's
-        limits when it came in (route.lua); otherwise the vendor legs ask it to
+        limits when it came in (route.lua, or a DID call it forwards out:
+        softswitch_edge_counted); otherwise the vendor legs ask it to
       counters: more counters for Kamailio to count on the vendor legs
         ({ { "endpoint_out:7", 5 }, ... }: a device's limits, device.lua)
     Behind Kamailio (the SIP edge), the vendor legs also carry the trunk's
@@ -60,11 +63,18 @@ function M.run(session, u, ctx)
   local account_id = ctx.account_id
 
   -- 1. Account limits (atomic: the limit app hangs up the call when exceeded).
-  if tonumber(ctx.max_channels) then
+  -- Concurrent calls: Max concurrent calls + burstable lines, counted with the
+  -- customer's calls in (route.lua counts a DID call in the same hash, and a
+  -- channel already counted there isn't counted twice).
+  local row = u.row(string.format("SELECT softswitch_account_lines(%d) AS n", account_id))
+  if not row then return u.reject("database_unavailable") end
+  local lines = tonumber(row.n)
+  if lines then
     setvar("softswitch_reject_reason", "channel_limit")
-    session:execute("limit", "hash softswitch_customer " .. account_id .. " " .. tonumber(ctx.max_channels) .. " !NORMAL_TEMPORARY_FAILURE")
+    session:execute("limit", "hash softswitch_customer " .. account_id .. " " .. lines .. " !NORMAL_TEMPORARY_FAILURE")
     if not session:ready() then setvar("softswitch_sip_code", 503); return end
   end
+  local edge_counted = ctx.edge_counted or var("softswitch_edge_counted") == tostring(account_id)
   local rate = cps_rate(ctx.max_cps)
   if rate then
     setvar("softswitch_reject_reason", "cps_limit")
@@ -146,7 +156,7 @@ function M.run(session, u, ctx)
   -- Behind Kamailio: what it counts on a vendor leg of trunk a.
   local function edge_counters(a)
     local counters = { { "trunk:" .. a.trunk_id, a.max_channels } }
-    if not ctx.edge_counted then table.insert(counters, { "customer:" .. account_id, ctx.max_channels }) end
+    if not edge_counted then table.insert(counters, { "customer:" .. account_id, lines }) end
     for _, c in ipairs(ctx.counters or {}) do table.insert(counters, c) end
     return util.edge_count(counters)
   end

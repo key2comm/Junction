@@ -85,7 +85,6 @@ local function forward(session, u, ep)
   lcr.run(session, u, {
     account_id = tonumber(ep.account_id),
     number = number,
-    max_channels = ep.account_max_channels,
     max_cps = ep.account_max_cps,
     transcode = true,
   })

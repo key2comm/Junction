@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\LiveCalls;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -22,12 +23,29 @@ final class CallStats
         $local = $now->setTimezone($this->tz);
 
         return [
-            'activeCalls' => DB::table('active_calls')->when($this->customerId, fn ($q) => $q->where('account_id', $this->customerId))->count(),
+            'activeCalls' => self::inProgress($this->customerId),
             'today' => $this->counts($local->startOfDay()),
             'month' => $this->counts($local->startOfMonth()),
             'week' => $this->buckets($local->startOfDay()->subDays(6), 7, 'day'),
             'hours' => $this->buckets($local->startOfHour()->subHours(23), 24, 'hour'),
         ];
+    }
+
+    /**
+     * Calls up now, in and out (a customer's: what its concurrent calls limit
+     * counts). From the live calls snapshot the scheduler takes every few
+     * seconds while someone is looking; until there's a recent one, the calls
+     * routed out (active_calls).
+     */
+    public static function inProgress(?int $customerId = null): int
+    {
+        LiveCalls::watch();
+        $snapshot = LiveCalls::snapshot();
+        if ($snapshot['at'] && CarbonImmutable::parse($snapshot['at'])->greaterThan(now()->subSeconds(30))) {
+            return count(array_filter($snapshot['calls'], fn ($c) => ! $customerId || ($c['customer']['id'] ?? null) === $customerId));
+        }
+
+        return DB::table('active_calls')->when($customerId, fn ($q) => $q->where('account_id', $customerId))->count();
     }
 
     private function cdrs(CarbonImmutable $from): Builder

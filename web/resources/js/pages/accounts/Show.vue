@@ -51,6 +51,7 @@ type Account = {
     billing_email: string | null;
     noc_email: string | null;
     max_channels: number | null;
+    burst_channels: number;
     max_cps: string | null;
     notes: string | null;
     dialing_scope: 'nanp' | 'international' | 'countries';
@@ -170,8 +171,17 @@ const select = 'form-select w-auto';
                     <dd>{{ account.sell_rate_deck?.name ?? '— not set —' }}</dd>
                     <dt class="text-secondary">LCR group</dt>
                     <dd>{{ account.routing_plan?.name ?? '— not set —' }}</dd>
-                    <dt class="text-secondary">Limits</dt>
-                    <dd>{{ account.max_channels ?? '∞' }} channels, {{ account.max_cps ?? '∞' }} CPS</dd>
+                    <dt class="text-secondary">Concurrent calls</dt>
+                    <dd>
+                        <template v-if="account.max_channels === null">No limit</template>
+                        <template v-else-if="account.burst_channels > 0">
+                            {{ account.max_channels }} + {{ account.burst_channels }} burstable = {{ account.max_channels + account.burst_channels }} lines
+                        </template>
+                        <template v-else>{{ account.max_channels }} lines, no burstable lines</template>
+                        <span v-if="account.max_channels !== null" class="d-block small text-secondary">Calls in and out, counted together.</span>
+                    </dd>
+                    <dt class="text-secondary">Calls per second</dt>
+                    <dd>{{ account.max_cps ?? 'No limit' }}</dd>
                     <dt class="text-secondary">May call</dt>
                     <dd>
                         <template v-if="account.dialing_scope === 'international'">Canada, USA and all international</template>
