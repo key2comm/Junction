@@ -42,6 +42,9 @@ class ErrorMessagesTest extends TestCase
                 ->where('messages.0.reason', 'did_unassigned')->where('messages.0.sip', 404)
                 ->where('messages.0.mode', 'builtin')->where('messages.0.has_file', false));
         $this->assertSame(['builtin', null], $this->forSwitch('did_unassigned'));
+        // A customer's call outside its dialing rules has a message too.
+        $this->assertSame(403, ErrorMessage::REASONS['destination_not_allowed']['sip']);
+        $this->assertSame(['builtin', null], $this->forSwitch('destination_not_allowed'));
     }
 
     public function test_messages_play_on_an_answered_call_unless_set_to_early_media(): void

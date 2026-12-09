@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Error message for "Destination not allowed" (403).** Settings → Error messages has a new entry. When a customer calls a number its dialing rules don't allow (for example another country, while it may call Canada and the USA only), the caller hears a message before the call is refused, instead of just a failed call. As for the other messages, choose the built-in one ("I'm sorry, your call cannot be completed as dialed."), your own recording, or none. It plays the way *How messages play* says (on an answered call, by default). Customer calls refused for other reasons still get the SIP error only, so their carriers can try another route straight away.
+
+### Fixed
+- Settings → Error messages: *Too many calls* now says it also plays when a customer is at its concurrent calls limit (Max concurrent calls + burstable lines), not only when the DID's carrier is at its inbound limit.
+
 ## v2.8.1 (2026-12-09)
 
 ### Changed

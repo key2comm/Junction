@@ -70,7 +70,7 @@ function M.new(session)
   end
 
   -- Settings -> Error messages: what a caller refused on a call to one of our
-  -- DIDs hears first. Built-in messages are FreeSWITCH's own prompts; "custom"
+  -- DIDs (or a customer's call to a destination it may not call) hears first. Built-in messages are FreeSWITCH's own prompts; "custom"
   -- is an uploaded recording in the greeting directory; "off" is the SIP error
   -- only. softswitch_error_answer() says how it plays:
   --   answered (default): answer, wait a second, play it, hang up. Every carrier
@@ -88,6 +88,7 @@ function M.new(session)
     account_inactive = SORRY,
     blocked_number   = SORRY,
     channel_limit    = SORRY .. "!ivr/ivr-please_try_again.wav",
+    destination_not_allowed = SORRY, -- a customer's call (lcr.lua): its dialing rules
   }
 
   function u.reject_with_message(reason)

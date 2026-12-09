@@ -30,7 +30,7 @@ defineOptions({ layout: { breadcrumbs: [{ title: 'Error messages', href: edit() 
         <Heading
             variant="small"
             title="Error messages"
-            description="What a caller hears when a call to one of your DIDs is refused. Calls from customers to other numbers are refused with the SIP error only, so their carriers can try another route right away."
+            description="What a caller hears when a call to one of your DIDs is refused, or when a customer calls a destination its dialing rules don't allow. Customer calls refused for other reasons get the SIP error only, so their carriers can try another route right away."
         />
 
         <Form v-bind="ErrorMessagesController.playback.form()" class="card card-body ss-stack-3" v-slot="{ errors, processing }">
