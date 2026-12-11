@@ -204,6 +204,11 @@ runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAtX -d "$SS_DB_NAME" <<-SQL
 	GRANT EXECUTE ON FUNCTION softswitch_error_message(text) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_error_answer() TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_account_lines(bigint) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_carrier_total(bigint) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_carrier_lines(bigint[]) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_carrier_full(bigint, text, integer) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_carrier_normal(bigint, integer) TO "$SS_FS_DB_USER";
+	GRANT EXECUTE ON FUNCTION softswitch_overflow_route(bigint, text, bigint[], timestamptz) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_number_blocked(bigint, text, text) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_endpoint(bigint) TO "$SS_FS_DB_USER";
 	GRANT EXECUTE ON FUNCTION softswitch_identify_endpoint(inet, text, text) TO "$SS_FS_DB_USER";

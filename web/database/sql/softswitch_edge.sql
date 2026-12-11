@@ -2,6 +2,7 @@
 -- across all FreeSWITCH nodes: one row per counter, the same ones route.lua
 -- and lcr.lua count, found the same way route.lua identifies the call:
 --   1. one of our DIDs: its provider's inbound channel limit,  carrier_in:<account>
+--      and its bi-directional lines (in + out together)        carrier_total:<account>
 --      and (assigned and active) its customer's concurrent calls customer:<account>
 --   2. a customer by source IP (+ tech prefix): its limits      customer:<account>
 --   3. a customer's device by its receiving rules: the device's
@@ -23,6 +24,9 @@ BEGIN
     IF FOUND THEN
         IF d.provider_id IS NOT NULL AND d.provider_max_inbound IS NOT NULL THEN
             RETURN QUERY SELECT 'carrier_in:' || d.provider_id, d.provider_max_inbound, NULL::integer, NULL::integer;
+        END IF;
+        IF d.provider_id IS NOT NULL AND softswitch_carrier_total(d.provider_id) IS NOT NULL THEN
+            RETURN QUERY SELECT 'carrier_total:' || d.provider_id, softswitch_carrier_total(d.provider_id), NULL::integer, NULL::integer;
         END IF;
         IF d.account_id IS NOT NULL AND d.status = 'active' AND d.account_active THEN
             RETURN QUERY SELECT x.* FROM softswitch_edge_counter('customer:' || d.account_id, softswitch_account_lines(d.account_id), NULL) x;

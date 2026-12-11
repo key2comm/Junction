@@ -217,6 +217,39 @@ class AlertsTest extends TestCase
         $this->assertSame(2, Alert::query()->count()); // a new occurrence opens a new alert
     }
 
+    public function test_a_diverting_carrier_is_alerted_until_back_to_normal(): void
+    {
+        Settings::put(['mail.host' => 'smtp.example.com', 'mail.from_address' => 'alerts@switch.example', 'mail.admin_address' => 'noc@switch.example']);
+        $this->trunk->update(['max_total' => 100, 'divert_at_pct' => 85, 'resume_below_pct' => 50]);
+        $vendor = $this->trunk->account_id;
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 85)", [$vendor]);
+
+        $this->run_();
+        $this->run_(); // still diverting: no second email
+
+        $alert = Alert::query()->where('type', 'carrier_lines_full')->sole();
+        $this->assertSame([$vendor, $this->trunk->id, 'warning'], [$alert->account_id, $alert->trunk_id, $alert->severity]);
+        $this->assertSame('VEND at 85% of its 100 bi-directional lines: new calls out go to other carriers, even at a loss, until under 50%', $alert->title);
+        $this->assertSame([100, 85, 50, 85], [$alert->details['bi_directional_lines'], $alert->details['divert_at_percent'],
+            $alert->details['back_to_normal_under_percent'], $alert->details['calls_up_when_diverting_started']]);
+        Mail::assertSent(AlertMail::class, 1);
+
+        // Calls in refused too: the same alert says so.
+        DB::select("SELECT softswitch_carrier_full(?, 'in', 100)", [$vendor]);
+        $this->run_();
+        $this->assertStringEndsWith('until under 50%; calls in refused too', $alert->fresh()->title);
+
+        // Still diverting an hour later (not a time limit: until the calls fall under 50%).
+        DB::table('carrier_overflows')->update(['last_at' => now()->subHour()]);
+        $this->run_();
+        $this->assertSame('open', $alert->fresh()->status);
+
+        // Back under 50%: resolved.
+        DB::select('SELECT softswitch_carrier_normal(?, 49)', [$vendor]);
+        $this->run_();
+        $this->assertSame('resolved', $alert->fresh()->status);
+    }
+
     public function test_self_test_accounts_are_ignored(): void
     {
         $self = Account::factory()->create(['code' => 'SELFTEST-C']);

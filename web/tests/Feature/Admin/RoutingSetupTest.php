@@ -240,6 +240,35 @@ class RoutingSetupTest extends TestCase
             ->where('carrier.trunk_id', $trunk->id)->where('carrier.codecs', ['G.711 A-law'])->has('carrier.sip_trunks', 0));
     }
 
+    public function test_a_carrier_can_have_bi_directional_lines(): void
+    {
+        $carrier = Account::factory()->vendor()->create(['code' => 'ACME']);
+        $form = ['name' => 'Acme', 'code' => 'ACME', 'role' => 'carrier', 'status' => 'active', 'currency' => 'USD', 'billing_type' => 'postpaid',
+            'credit_limit' => 0, 'timezone' => 'UTC', 'codecs' => ['PCMU']];
+        $update = fn (array $set) => $this->actingAs($this->admin)->put(route('accounts.update', $carrier), [...$form, ...$set]);
+
+        // 100 lines in and out together: calls out diverted from 85 in use, back under 50.
+        $update(['max_total' => 100, 'divert_at_pct' => 85, 'resume_below_pct' => 50])->assertSessionHasNoErrors();
+        $trunk = $carrier->fresh()->carrierTrunk;
+        $this->assertSame([100, 85, 50, null, null], [$trunk->max_total, $trunk->divert_at_pct, $trunk->resume_below_pct, $trunk->max_inbound, $trunk->max_channels]);
+        $this->actingAs($this->admin)->get(route('accounts.edit', $carrier))->assertInertia(fn (Assert $p) => $p->where('account.max_total', 100)->where('account.divert_at_pct', 85)->where('account.resume_below_pct', 50));
+        $this->actingAs($this->admin)->get(route('accounts.show', $carrier))->assertInertia(fn (Assert $p) => $p->where('carrier.max_total', 100)->where('carrier.divert_at_pct', 85)->where('carrier.diverting', false));
+
+        // Diverting now: the carrier page says so.
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 85)", [$carrier->id]);
+        $this->actingAs($this->admin)->get(route('accounts.show', $carrier))->assertInertia(fn (Assert $p) => $p->where('carrier.diverting', true));
+
+        $update(['max_total' => 100, 'divert_at_pct' => 101])->assertSessionHasErrors('divert_at_pct');
+        $update(['max_total' => 100, 'divert_at_pct' => 80, 'resume_below_pct' => 90])->assertSessionHasErrors('resume_below_pct');
+        $update(['max_total' => 0])->assertSessionHasErrors('max_total');
+
+        // Left empty: the defaults, 85% and 50%.
+        $update(['max_total' => 40, 'divert_at_pct' => '', 'resume_below_pct' => ''])->assertSessionHasNoErrors();
+        $this->assertSame([40, 85, 50], [$trunk->fresh()->max_total, $trunk->fresh()->divert_at_pct, $trunk->fresh()->resume_below_pct]);
+        $update(['max_total' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($trunk->fresh()->max_total);
+    }
+
     public function test_sip_trunks_are_added_on_the_carrier_and_validated(): void
     {
         $carrier = Account::factory()->vendor()->create(['code' => 'ACME']);

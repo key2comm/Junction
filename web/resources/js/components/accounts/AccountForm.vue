@@ -58,6 +58,9 @@ export type AccountFormValues = {
     carrier_rate_deck_id: number | null;
     max_inbound: number | null;
     max_outbound: number | null;
+    max_total: number | null;
+    divert_at_pct: number;
+    resume_below_pct: number;
     outbound_cps: string | null;
     codecs: string[];
     tech_prefix: string;
@@ -327,6 +330,33 @@ const isNew = !props.account || !('id' in props.account);
                 <Input id="max_outbound" name="max_outbound" type="number" min="1" :default-value="v.max_outbound ?? ''" placeholder="Unlimited" />
                 <p class="small text-secondary">Calls we send it at once. When full, calls go to the next carrier in the LCR group.</p>
                 <InputError :message="errors.max_outbound" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="max_total">Max concurrent calls bi-directional</Label>
+                <Input id="max_total" name="max_total" type="number" min="1" :default-value="v.max_total ?? ''" placeholder="Unlimited" />
+                <p class="small text-secondary">
+                    For a two-way trunk: calls in and out counted together, e.g. 100 shared as 60 in + 40 out. The limits in and out above still
+                    apply on their own; leave them empty to let either side use all the lines.
+                </p>
+                <InputError :message="errors.max_total" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="divert_at_pct">Divert calls out at (%)</Label>
+                <Input id="divert_at_pct" name="divert_at_pct" type="number" min="1" max="100" :default-value="v.divert_at_pct ?? 85" />
+                <p class="small text-secondary">
+                    When this share of the bi-directional lines is in use (85%: 85 of 100), new calls out go to the routing plan's other carriers,
+                    even at a loss, so callers on this carrier's DIDs don't get busy. An alert is emailed (Alerts → Carrier lines full).
+                </p>
+                <InputError :message="errors.divert_at_pct" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="resume_below_pct">Back to normal under (%)</Label>
+                <Input id="resume_below_pct" name="resume_below_pct" type="number" min="0" max="100" :default-value="v.resume_below_pct ?? 50" />
+                <p class="small text-secondary">Calls out keep going to other carriers until fewer than this share of the lines are in use (50%: under 50 of 100).</p>
+                <InputError :message="errors.resume_below_pct" />
             </div>
 
             <div class="ss-grid gap-2 ss-span-sm-2">

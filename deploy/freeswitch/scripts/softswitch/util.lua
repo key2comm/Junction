@@ -146,6 +146,32 @@ function M.new(session)
     return found
   end
 
+  -- A carrier's bi-directional lines reached the divert point: calls out go to
+  -- other carriers from now on ("out", until u.carrier_normal), or a call in
+  -- was refused, all of them in use ("in"; saved at most once a minute).
+  -- Read by the "Carrier lines full" alert.
+  function u.carrier_full(carrier_id, direction, calls)
+    carrier_id = tonumber(carrier_id)
+    if not carrier_id or (direction ~= "in" and direction ~= "out") then return end
+    if direction == "in" then
+      local key = "softswitch_carrier_full_in_" .. carrier_id
+      local now = os.time()
+      if now - (tonumber(freeswitch.getGlobalVariable(key)) or 0) < 60 then return end
+      freeswitch.API():execute("global_setvar", key .. "=" .. now)
+    end
+    u.log("NOTICE", "carrier " .. carrier_id .. ": bi-directional lines " .. (tonumber(calls) or 0) .. " calls up"
+      .. (direction == "out" and ", calls out diverted to other carriers" or ", all in use: call in refused"))
+    u.row(string.format("SELECT softswitch_carrier_full(%d, '%s', %d)", carrier_id, direction, tonumber(calls) or 0))
+  end
+
+  -- Calls up on a diverting carrier fell below its resume point: calls out go to it again.
+  function u.carrier_normal(carrier_id, calls)
+    carrier_id = tonumber(carrier_id)
+    if not carrier_id then return end
+    u.log("NOTICE", "carrier " .. carrier_id .. ": bi-directional lines down to " .. (tonumber(calls) or 0) .. " calls, calls out back to normal")
+    u.row(string.format("SELECT softswitch_carrier_normal(%d, %d)", carrier_id, tonumber(calls) or 0))
+  end
+
   return u
 end
 
