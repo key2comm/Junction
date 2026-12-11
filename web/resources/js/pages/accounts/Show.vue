@@ -71,7 +71,9 @@ const props = defineProps<{
         max_inbound: number | null;
         max_outbound: number | null;
         max_total: number | null;
-        inbound_reserve: number;
+        divert_at_pct: number;
+        resume_below_pct: number;
+        diverting: boolean;
         outbound_cps: string | null;
         codecs: string[];
         tech_prefix: string;
@@ -342,9 +344,10 @@ const select = 'form-select w-auto';
                             <template v-if="carrier.max_total === null">No limit</template>
                             <template v-else>
                                 {{ carrier.max_total }} lines
-                                <span v-if="carrier.inbound_reserve > 0" class="d-block small text-secondary">
-                                    Calls out move to the next carrier at {{ carrier.max_total - carrier.inbound_reserve }} ({{ carrier.inbound_reserve }} kept for inbound).
+                                <span class="d-block small text-secondary">
+                                    Calls out diverted to other carriers at {{ carrier.divert_at_pct }}% in use, back to normal under {{ carrier.resume_below_pct }}%.
                                 </span>
+                                <span v-if="carrier.diverting" class="d-block small text-warning">Calls out are being diverted now.</span>
                             </template>
                         </dd>
                     </div>

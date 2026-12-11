@@ -11,12 +11,14 @@ use Illuminate\Support\Facades\Schema;
  * trunk (e.g. 100 lines, used 60 in + 40 out). Kept on the carrier's routing
  * record next to max_inbound / max_channels, which still apply on their own.
  *
- *   trunks.max_total        calls in + out at once (null: no combined limit)
- *   trunks.inbound_reserve  lines kept free for calls in: calls out move to
- *                           the next carrier once only this many are left
- *                           (calls in can't be sent anywhere else)
- *   carrier_overflows       when FreeSWITCH last found a carrier's lines full,
- *                           per direction: read by the carrier_lines_full alert
+ *   trunks.max_total         calls in + out at once (null: no combined limit)
+ *   trunks.divert_at_pct     when this share of the lines is in use (85%), new
+ *                            calls out are diverted to other carriers, even at
+ *                            a loss, so callers on its DIDs don't get busy...
+ *   trunks.resume_below_pct  ...until fewer than this share are in use (50%)
+ *   carrier_overflows        per carrier: 'out' while calls out are diverted
+ *                            (active), 'in' when calls in were last refused;
+ *                            read by the carrier_lines_full alert
  */
 return new class extends Migration
 {
@@ -24,14 +26,17 @@ return new class extends Migration
     {
         Schema::table('trunks', function (Blueprint $table) {
             $table->integer('max_total')->nullable()->after('max_inbound');
-            $table->unsignedInteger('inbound_reserve')->default(0)->after('max_total');
+            $table->unsignedSmallInteger('divert_at_pct')->default(85)->after('max_total');
+            $table->unsignedSmallInteger('resume_below_pct')->default(50)->after('divert_at_pct');
         });
 
         Schema::create('carrier_overflows', function (Blueprint $table) {
             $table->foreignId('account_id')->constrained()->cascadeOnDelete();
-            $table->string('direction', 3); // out: calls moved to other carriers; in: calls refused
-            $table->integer('calls');        // calls up at the time
+            $table->string('direction', 3); // out: calls out diverted; in: calls in refused
+            $table->boolean('active')->default(true); // out: still diverting
+            $table->integer('calls');        // calls up when it last changed
             $table->integer('max_total');
+            $table->timestampTz('started_at');
             $table->timestampTz('last_at');
             $table->primary(['account_id', 'direction']);
         });
@@ -47,11 +52,13 @@ return new class extends Migration
         DB::table('alerts')->where('type', 'carrier_lines_full')->delete();
         DB::table('alert_rules')->where('type', 'carrier_lines_full')->delete();
         DB::statement('DROP FUNCTION IF EXISTS softswitch_carrier_full(bigint, text, integer)');
+        DB::statement('DROP FUNCTION IF EXISTS softswitch_carrier_normal(bigint, integer)');
         Schema::dropIfExists('carrier_overflows');
         DB::statement('DROP FUNCTION IF EXISTS softswitch_carrier_lines(bigint[])');
         DB::statement('DROP FUNCTION IF EXISTS softswitch_carrier_total(bigint)');
+        DB::statement('DROP FUNCTION IF EXISTS softswitch_overflow_route(bigint, text, bigint[], timestamptz)');
         Schema::table('trunks', function (Blueprint $table) {
-            $table->dropColumn(['max_total', 'inbound_reserve']);
+            $table->dropColumn(['max_total', 'divert_at_pct', 'resume_below_pct']);
         });
     }
 };

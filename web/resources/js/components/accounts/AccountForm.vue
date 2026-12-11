@@ -59,7 +59,8 @@ export type AccountFormValues = {
     max_inbound: number | null;
     max_outbound: number | null;
     max_total: number | null;
-    inbound_reserve: number;
+    divert_at_pct: number;
+    resume_below_pct: number;
     outbound_cps: string | null;
     codecs: string[];
     tech_prefix: string;
@@ -342,13 +343,20 @@ const isNew = !props.account || !('id' in props.account);
             </div>
 
             <div class="ss-grid gap-2">
-                <Label for="inbound_reserve">Lines kept for inbound</Label>
-                <Input id="inbound_reserve" name="inbound_reserve" type="number" min="0" :default-value="v.inbound_reserve ?? 0" />
+                <Label for="divert_at_pct">Divert calls out at (%)</Label>
+                <Input id="divert_at_pct" name="divert_at_pct" type="number" min="1" max="100" :default-value="v.divert_at_pct ?? 85" />
                 <p class="small text-secondary">
-                    When only this many bi-directional lines are free, calls out go to the next carrier instead (even if it costs more), so calls
-                    in still get through. 0: only when all the lines are in use. Either way an alert is emailed (Alerts → Carrier lines full).
+                    When this share of the bi-directional lines is in use (85%: 85 of 100), new calls out go to the routing plan's other carriers,
+                    even at a loss, so callers on this carrier's DIDs don't get busy. An alert is emailed (Alerts → Carrier lines full).
                 </p>
-                <InputError :message="errors.inbound_reserve" />
+                <InputError :message="errors.divert_at_pct" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="resume_below_pct">Back to normal under (%)</Label>
+                <Input id="resume_below_pct" name="resume_below_pct" type="number" min="0" max="100" :default-value="v.resume_below_pct ?? 50" />
+                <p class="small text-secondary">Calls out keep going to other carriers until fewer than this share of the lines are in use (50%: under 50 of 100).</p>
+                <InputError :message="errors.resume_below_pct" />
             </div>
 
             <div class="ss-grid gap-2 ss-span-sm-2">

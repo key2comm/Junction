@@ -120,6 +120,7 @@ class SelfTest extends Command
                 'Channel limit: a DID call forwarded out counts once' => fn () => $this->forwardCountsOnce($esl, $ip),
                 'Bi-directional lines: a DID call is refused while the carrier has a call out (503)' => fn () => $this->carrierLinesIn($esl, $ip),
                 'Bi-directional lines: a call out skips a carrier whose lines are full' => fn () => $this->carrierLinesOut($esl, $ip),
+                'Bi-directional lines: calls out stay diverted until under the resume point' => fn () => $this->carrierLinesResume($esl, $ip),
                 'CPS limit: a call too soon is refused (503)' => fn () => $this->cpsLimit($esl, $ip),
                 // Funds checks only apply while the built-in billing is on (Settings → Billing).
                 ...(Billing::enabled() ? [
@@ -346,12 +347,28 @@ class SelfTest extends Command
         return Trunk::query()->where('account_id', $this->f['vendor']->id)->orderBy('id')->firstOrFail();
     }
 
+    /** Sets the self-test carrier's bi-directional lines; none with null. */
+    private function carrierLines(?int $total, int $divert = 100, int $resume = 50): Trunk
+    {
+        $record = $this->carrierRecord();
+        $record->forceFill(['max_total' => $total, 'divert_at_pct' => $divert, 'resume_below_pct' => $resume])->saveQuietly();
+        if ($total === null) {
+            DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->delete();
+        }
+
+        return $record;
+    }
+
+    private function diverting(): bool
+    {
+        return DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->where('direction', 'out')->where('active', true)->exists();
+    }
+
     /** One bi-directional line on the self-test carrier: a call to its DID while a call out is up is refused. */
     private function carrierLinesIn(EventSocket $esl, string $ip): string
     {
         $this->routes(['ok']);
-        $record = $this->carrierRecord();
-        $record->forceFill(['max_total' => 1])->saveQuietly();
+        $this->carrierLines(1);
         $in = null;
         try {
             $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
@@ -359,25 +376,24 @@ class SelfTest extends Command
                     $answered = $this->messageAnswered('channel_limit');
                     $in = $this->placeCall($esl, $ip, self::DID, hold: 30, expectAnswer: $answered, expectRemoteHangup: $answered);
                 });
+            $saved = DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->where('direction', 'in')->exists();
         } finally {
-            $record->forceFill(['max_total' => null])->saveQuietly();
+            $this->carrierLines(null);
         }
 
         $this->check($in?->direction === 'pbx_in', 'DID call: direction '.($in?->direction ?? 'none'));
         $this->check($in?->hangup_cause === 'channel_limit', 'DID call: reason '.($in?->hangup_cause ?? 'none'));
         $this->check($in->sip_code === 503, "DID call: SIP {$in->sip_code}");
-        $this->check(DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->where('direction', 'in')->exists(),
-            'the full lines were not saved for the alert');
+        $this->check($saved, 'the refused call in was not saved for the alert');
 
         return 'DID call refused while the carrier had a call out: 503; saved for the alert';
     }
 
-    /** One bi-directional line, taken by a DID call: a call out isn't sent to that carrier. */
+    /** One bi-directional line, taken by a DID call: calls out are diverted from that carrier. */
     private function carrierLinesOut(EventSocket $esl, string $ip): string
     {
         $this->routes(['ok']);
-        $record = $this->carrierRecord();
-        $record->forceFill(['max_total' => 1])->saveQuietly();
+        $this->carrierLines(1);
         $out = null;
         try {
             // The DID's IVR keeps the call up while the call out is tried.
@@ -385,15 +401,42 @@ class SelfTest extends Command
                 during: function () use ($esl, $ip, &$out) {
                     $out = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
                 });
+            $diverting = $this->diverting();
         } finally {
-            $record->forceFill(['max_total' => null])->saveQuietly();
+            $this->carrierLines(null);
         }
 
         $this->check($out !== null && $out->attemptLog()->count() === 0, 'the call out was sent to the full carrier');
-        $this->check(DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->where('direction', 'out')->exists(),
-            'the full lines were not saved for the alert');
+        $this->check($diverting, 'the carrier was not marked as diverting');
 
-        return 'call out not sent to the full carrier (no other carrier here, so refused); saved for the alert';
+        return 'call out not sent to the full carrier (no other carrier here, so refused); diverting';
+    }
+
+    /** 4 lines, diverting from 50% (2) until under 25% (1): with a DID call up (25%) still diverted; once it ends, back to normal. */
+    private function carrierLinesResume(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $this->carrierLines(4, divert: 50, resume: 25);
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 2)", [$this->f['vendor']->id]);
+        $held = null;
+        try {
+            $this->placeCall($esl, $ip, self::DID, hold: 3, expectAnswer: true,
+                during: function () use ($esl, $ip, &$held) {
+                    $held = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+                });
+            $stillDiverting = $this->diverting();
+            $after = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 1, expectAnswer: true);
+            $diverting = $this->diverting();
+        } finally {
+            $this->carrierLines(null);
+        }
+
+        $this->check($held !== null && $held->attemptLog()->count() === 0, 'at 1 of 4 lines (25%) the call out was not diverted');
+        $this->check($stillDiverting, 'diverting stopped too soon');
+        $this->check((int) $after->trunk_id === $this->f['trunks']['ok']->id, 'after the DID call: not carried by the carrier');
+        $this->check(! $diverting, 'still diverting at 0 of 4 lines');
+
+        return 'still diverted at 25%; back to normal at 0%';
     }
 
     /** One call per 10 seconds: a second call right after the first is refused. */

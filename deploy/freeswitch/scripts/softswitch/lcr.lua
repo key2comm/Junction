@@ -88,40 +88,43 @@ function M.run(session, u, ctx)
   if not dbh then return u.reject("database_unavailable") end
   local max_call = tonumber(freeswitch.getGlobalVariable("softswitch_max_call_duration")) or 14400
   local attempts, first = {}, nil
+  -- One routing row per gateway: attempt n is a trunk with its gateways in order.
+  local function add_row(list, row)
+    local n = tonumber(row.attempt)
+    list[n] = list[n] or {
+      trunk_id = tonumber(row.trunk_id), dial_number = row.dial_number,
+      buy_rate_id = tonumber(row.buy_rate_id), buy_prefix = row.buy_prefix, buy_rate = row.buy_rate,
+      max_channels = tonumber(row.trunk_max_channels), gateways = {},
+    }
+    table.insert(list[n].gateways, { id = tonumber(row.gateway_id), name = row.gateway_name })
+  end
   dbh:query(string.format("SELECT * FROM softswitch_route(%d, %s, %s::uuid, now(), %d)", account_id, lit(ctx.number), lit(uuid), max_call), function(row)
     first = first or row
-    if row.status == "ok" then
-      local n = tonumber(row.attempt)
-      attempts[n] = attempts[n] or {
-        trunk_id = tonumber(row.trunk_id), dial_number = row.dial_number,
-        buy_rate_id = tonumber(row.buy_rate_id), buy_prefix = row.buy_prefix, buy_rate = row.buy_rate,
-        max_channels = tonumber(row.trunk_max_channels), gateways = {},
-      }
-      table.insert(attempts[n].gateways, { id = tonumber(row.gateway_id), name = row.gateway_name })
-    end
+    if row.status == "ok" then add_row(attempts, row) end
   end)
-  -- Per SIP trunk: caller ID headers (RPID / PAI) and the carrier's codecs.
-  local ids, options = {}, {}
-  for _, a in pairs(attempts) do
-    for _, gw in ipairs(a.gateways) do table.insert(ids, gw.id) end
-  end
-  if #ids > 0 then
-    dbh:query("SELECT * FROM softswitch_gateway_options(ARRAY[" .. table.concat(ids, ",") .. "]::bigint[])", function(row)
+  -- Per SIP trunk: caller ID headers (RPID / PAI) and the carrier's codecs; per
+  -- trunk: its carrier's bi-directional lines (calls in and out together).
+  local options = {}
+  local function load_extras(h, list)
+    local ids, trunk_ids = {}, {}
+    for _, a in pairs(list) do
+      table.insert(trunk_ids, a.trunk_id)
+      for _, gw in ipairs(a.gateways) do table.insert(ids, gw.id) end
+    end
+    if #ids == 0 then return end
+    h:query("SELECT * FROM softswitch_gateway_options(ARRAY[" .. table.concat(ids, ",") .. "]::bigint[])", function(row)
       options[tonumber(row.gateway_id)] = row
     end)
-  end
-  -- Per trunk: its carrier's bi-directional lines (calls in and out together).
-  local trunk_ids = {}
-  for _, a in pairs(attempts) do table.insert(trunk_ids, a.trunk_id) end
-  if #trunk_ids > 0 then
-    dbh:query("SELECT * FROM softswitch_carrier_lines(ARRAY[" .. table.concat(trunk_ids, ",") .. "]::bigint[])", function(row)
-      for _, a in pairs(attempts) do
+    h:query("SELECT * FROM softswitch_carrier_lines(ARRAY[" .. table.concat(trunk_ids, ",") .. "]::bigint[])", function(row)
+      for _, a in pairs(list) do
         if a.trunk_id == tonumber(row.trunk_id) then
           a.carrier_id, a.max_total, a.out_limit = tonumber(row.carrier_id), tonumber(row.max_total), tonumber(row.out_limit)
+          a.resume_at, a.diverting = tonumber(row.resume_at), row.diverting == "t"
         end
       end
     end)
   end
+  load_extras(dbh, attempts)
   dbh:release()
 
   if not first then
@@ -221,89 +224,134 @@ function M.run(session, u, ctx)
     setvar("softswitch_attempts", "[" .. table.concat(log_rows, ",") .. "]")
   end
 
-  for n = 1, #attempts do
-    local a = attempts[n]
-    if not session:ready() then break end
+  -- Tries the trunks in order. True when the call is settled (answered, or a
+  -- final answer such as busy): no other carrier is tried.
+  local skipped_full, tried = false, {}
+  local function try_trunks(list)
+    for n = 1, #list do
+      local a = list[n]
+      if not session:ready() then return true end
+      tried[#tried + 1] = a.trunk_id
 
-    -- Trunk channel limit: skip a full trunk (counted per bridged call, released on failover).
-    local trunk_ok = true
-    if a.max_channels then
-      local usage = tonumber(api:execute("limit_usage", "hash softswitch_trunk " .. a.trunk_id)) or 0
-      trunk_ok = usage < a.max_channels
-    end
-    -- Its carrier's bi-directional lines: calls out move on to the next carrier
-    -- (whatever it costs) once only the lines kept for calls in are left.
-    local carrier_full = false
-    if trunk_ok and a.out_limit and not carrier_counted(a) then
-      local usage = tonumber(api:execute("limit_usage", "hash softswitch_carrier_total " .. a.carrier_id)) or 0
-      carrier_full = usage >= a.out_limit
-      if carrier_full then u.carrier_full(a.carrier_id, "out", usage) end
-    end
-
-    local stop = false
-    if carrier_full then
-      last_cause = "NORMAL_CIRCUIT_CONGESTION"
-      u.log("INFO", "trunk " .. a.trunk_id .. ": its carrier's bi-directional lines are full, skipped")
-    elseif trunk_ok then
-      session:execute("limit", "hash softswitch_trunk " .. a.trunk_id .. " -1")
-      local count_carrier = a.out_limit and not carrier_counted(a)
-      if count_carrier then session:execute("limit", "hash softswitch_carrier_total " .. a.carrier_id .. " -1") end
-      for _, gw in ipairs(a.gateways) do
-        if not session:ready() then stop = true; break end
-        local started = os.time()
-        -- Tag the vendor leg so its own CDR (exact timings, PDD) joins this attempt.
-        local leg = "{softswitch_gateway_id=" .. gw.id .. ",softswitch_parent_uuid=" .. uuid .. ",softswitch_attempt_no=" .. (#log_rows + 1) .. "," .. u.leg_call_id() .. leg_vars(gw.id, a) .. "}"
-        setvar("sip_invite_failure_status", nil)
-        setvar("sip_invite_failure_phrase", nil)
-        session:execute("bridge", leg .. "sofia/gateway/" .. gw.name .. "/" .. a.dial_number)
-
-        local disposition = var("originate_disposition") or ""
-        local cause = var("last_bridge_hangup_cause") or var("originate_failed_cause") or disposition
-        local code = tonumber((var("last_bridge_proto_specific_hangup_cause") or ""):match("sip:(%d+)"))
-        answered = disposition == "SUCCESS" or (tonumber(var("answer_epoch")) or 0) > 0
-
-        -- Kamailio found a counter full (calls on all FreeSWITCH nodes): the leg
-        -- never reached the carrier, so it isn't an attempt.
-        local full = not answered and util.edge_limited(var)
-        if full == "trunk" or full == "carrier_total" then
-          -- Like a full trunk here: skip it (all its gateways), try the next.
-          last_cause = "NORMAL_CIRCUIT_CONGESTION"
-          if full == "carrier_total" then u.carrier_full(a.carrier_id, "out", a.out_limit) end
-          u.log("INFO", "trunk " .. a.trunk_id .. " at its " .. (full == "trunk" and "channel limit" or "carrier's bi-directional lines")
-            .. " (counted by Kamailio), skipped")
-          break
-        elseif full then
-          -- The customer's (or its device's) own limit: refuse the call, as lcr/route.lua would.
-          u.log("NOTICE", "call refused: " .. full .. " at its channel limit (counted by Kamailio)")
-          setvar("softswitch_reject_reason", "channel_limit")
-          last_cause, last_code = "NORMAL_TEMPORARY_FAILURE", 503
-          stop = true
-          break
-        end
-
-        record(a, gw, started, answered and "ANSWERED" or cause, answered and 200 or code, answered)
-
-        if answered then
-          setvar("softswitch_trunk_id", a.trunk_id)
-          setvar("softswitch_gateway_id", gw.id)
-          setvar("softswitch_buy_rate_id", a.buy_rate_id)
-          stop = true
-          break
-        end
-        last_cause = cause ~= "" and cause or "NORMAL_TEMPORARY_FAILURE"
-        last_code = code
-        if not failover(code, last_cause) then
-          stop = true -- final answer about the called party (busy, declined, caller hung up...)
-          break
-        end
-        u.log("INFO", "attempt " .. n .. " via " .. gw.name .. " failed (" .. last_cause .. (code and (", sip " .. code) or "") .. "), failing over")
+      -- Trunk channel limit: skip a full trunk (counted per bridged call, released on failover).
+      local trunk_ok = true
+      if a.max_channels then
+        local usage = tonumber(api:execute("limit_usage", "hash softswitch_trunk " .. a.trunk_id)) or 0
+        trunk_ok = usage < a.max_channels
       end
-      if stop then break end
-      api:execute("uuid_limit_release", uuid .. " hash softswitch_trunk " .. a.trunk_id)
-      if count_carrier then api:execute("uuid_limit_release", uuid .. " hash softswitch_carrier_total " .. a.carrier_id) end
-    else
-      last_cause = "NORMAL_CIRCUIT_CONGESTION"
-      u.log("INFO", "trunk " .. a.trunk_id .. " at its channel limit, skipped")
+      -- Its carrier's bi-directional lines: from the divert point (e.g. 85% in
+      -- use) new calls out go to other carriers, even at a loss, so callers on
+      -- its DIDs don't get busy, until fewer than the resume point (e.g. 50%)
+      -- are in use.
+      local carrier_full = false
+      if trunk_ok and a.out_limit and not carrier_counted(a) then
+        local usage = tonumber(api:execute("limit_usage", "hash softswitch_carrier_total " .. a.carrier_id)) or 0
+        if a.diverting and a.resume_at and usage < a.resume_at then
+          u.carrier_normal(a.carrier_id, usage)
+          a.diverting = false
+        end
+        if a.diverting then
+          carrier_full = true
+        elseif usage >= a.out_limit then
+          carrier_full = true
+          u.carrier_full(a.carrier_id, "out", usage)
+        end
+        if carrier_full then
+          for _, other in ipairs(list) do
+            if other.carrier_id == a.carrier_id then other.diverting = true end
+          end
+        end
+      end
+
+      local stop = false
+      if carrier_full then
+        skipped_full = true
+        last_cause = "NORMAL_CIRCUIT_CONGESTION"
+        u.log("INFO", "trunk " .. a.trunk_id .. ": calls out diverted from its carrier (bi-directional lines), skipped")
+      elseif trunk_ok then
+        session:execute("limit", "hash softswitch_trunk " .. a.trunk_id .. " -1")
+        local count_carrier = a.out_limit and not carrier_counted(a)
+        if count_carrier then session:execute("limit", "hash softswitch_carrier_total " .. a.carrier_id .. " -1") end
+        for _, gw in ipairs(a.gateways) do
+          if not session:ready() then stop = true; break end
+          local started = os.time()
+          -- Tag the vendor leg so its own CDR (exact timings, PDD) joins this attempt.
+          local leg = "{softswitch_gateway_id=" .. gw.id .. ",softswitch_parent_uuid=" .. uuid .. ",softswitch_attempt_no=" .. (#log_rows + 1) .. "," .. u.leg_call_id() .. leg_vars(gw.id, a) .. "}"
+          setvar("sip_invite_failure_status", nil)
+          setvar("sip_invite_failure_phrase", nil)
+          session:execute("bridge", leg .. "sofia/gateway/" .. gw.name .. "/" .. a.dial_number)
+
+          local disposition = var("originate_disposition") or ""
+          local cause = var("last_bridge_hangup_cause") or var("originate_failed_cause") or disposition
+          local code = tonumber((var("last_bridge_proto_specific_hangup_cause") or ""):match("sip:(%d+)"))
+          answered = disposition == "SUCCESS" or (tonumber(var("answer_epoch")) or 0) > 0
+
+          -- Kamailio found a counter full (calls on all FreeSWITCH nodes): the leg
+          -- never reached the carrier, so it isn't an attempt.
+          local full = not answered and util.edge_limited(var)
+          if full == "trunk" or full == "carrier_total" then
+            -- Like a full trunk here: skip it (all its gateways), try the next.
+            last_cause = "NORMAL_CIRCUIT_CONGESTION"
+            if full == "carrier_total" then skipped_full = true; u.carrier_full(a.carrier_id, "out", a.out_limit) end
+            u.log("INFO", "trunk " .. a.trunk_id .. " at its " .. (full == "trunk" and "channel limit" or "carrier's bi-directional lines")
+              .. " (counted by Kamailio), skipped")
+            break
+          elseif full then
+            -- The customer's (or its device's) own limit: refuse the call, as lcr/route.lua would.
+            u.log("NOTICE", "call refused: " .. full .. " at its channel limit (counted by Kamailio)")
+            setvar("softswitch_reject_reason", "channel_limit")
+            last_cause, last_code = "NORMAL_TEMPORARY_FAILURE", 503
+            stop = true
+            break
+          end
+
+          record(a, gw, started, answered and "ANSWERED" or cause, answered and 200 or code, answered)
+
+          if answered then
+            setvar("softswitch_trunk_id", a.trunk_id)
+            setvar("softswitch_gateway_id", gw.id)
+            setvar("softswitch_buy_rate_id", a.buy_rate_id)
+            stop = true
+            break
+          end
+          last_cause = cause ~= "" and cause or "NORMAL_TEMPORARY_FAILURE"
+          last_code = code
+          if not failover(code, last_cause) then
+            stop = true -- final answer about the called party (busy, declined, caller hung up...)
+            break
+          end
+          u.log("INFO", "attempt " .. n .. " via " .. gw.name .. " failed (" .. last_cause .. (code and (", sip " .. code) or "") .. "), failing over")
+        end
+        if stop then return true end
+        api:execute("uuid_limit_release", uuid .. " hash softswitch_trunk " .. a.trunk_id)
+        if count_carrier then api:execute("uuid_limit_release", uuid .. " hash softswitch_carrier_total " .. a.carrier_id) end
+      else
+        last_cause = "NORMAL_CIRCUIT_CONGESTION"
+        u.log("INFO", "trunk " .. a.trunk_id .. " at its channel limit, skipped")
+      end
+    end
+    return false
+  end
+
+  local settled = try_trunks(attempts)
+
+  -- A carrier's bi-directional lines were full and no other carrier in the
+  -- plan completed the call: try the plan's other carriers for the number,
+  -- even at a loss (buy rate over the customer's rate), so the full carrier's
+  -- lines stay free for calls in.
+  if not settled and not answered and skipped_full and session:ready() then
+    local overflow = {}
+    local h = u.db()
+    if h then
+      h:query(string.format("SELECT * FROM softswitch_overflow_route(%d, %s, ARRAY[%s]::bigint[])",
+        account_id, lit(ctx.number), table.concat(tried, ",")), function(row) add_row(overflow, row) end)
+      load_extras(h, overflow)
+      h:release()
+    end
+    if #overflow > 0 then
+      u.log("NOTICE", "carrier lines full: trying " .. #overflow .. " other carrier(s), at any cost")
+      setvar("softswitch_overflow", "true")
+      try_trunks(overflow)
     end
   end
 

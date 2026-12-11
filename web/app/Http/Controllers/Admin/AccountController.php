@@ -191,7 +191,10 @@ class AccountController extends Controller
             'max_inbound' => $trunk?->max_inbound,
             'max_outbound' => $trunk?->max_channels,
             'max_total' => $trunk?->max_total,
-            'inbound_reserve' => $trunk?->inbound_reserve ?? 0,
+            'divert_at_pct' => $trunk?->divert_at_pct ?? 85,
+            'resume_below_pct' => $trunk?->resume_below_pct ?? 50,
+            'diverting' => $trunk && $trunk->max_total !== null && DB::table('carrier_overflows')
+                ->where('account_id', $account->id)->where('direction', 'out')->where('active', true)->exists(),
             'outbound_cps' => $trunk?->max_cps,
             'codecs' => array_map(fn ($c) => Endpoint::CODECS[$c] ?? $c, $trunk?->codecs ?? []),
             'tech_prefix' => $trunk?->tech_prefix ?? '',
@@ -237,7 +240,8 @@ class AccountController extends Controller
             'max_inbound' => $t?->max_inbound,
             'max_outbound' => $t?->max_channels,
             'max_total' => $t?->max_total,
-            'inbound_reserve' => $t?->inbound_reserve ?? 0,
+            'divert_at_pct' => $t?->divert_at_pct ?? 85,
+            'resume_below_pct' => $t?->resume_below_pct ?? 50,
             'outbound_cps' => $t?->max_cps,
             'codecs' => $t?->codecs ?? ['PCMU', 'PCMA'],
             'tech_prefix' => $t?->tech_prefix ?? '',
@@ -249,16 +253,12 @@ class AccountController extends Controller
     private function carrierSettings(Request $request): array
     {
         $request->merge(['tech_prefix' => trim((string) $request->input('tech_prefix'))]);
-        // Lines kept for inbound only mean something with a bi-directional total.
-        if (! $request->filled('max_total') || ! $request->filled('inbound_reserve')) {
-            $request->merge(['inbound_reserve' => 0]);
-        }
+        $request->merge(Trunk::lineDefaults($request));
         $data = $request->validate([
             'carrier_rate_deck_id' => ['nullable', 'integer', Rule::exists('rate_decks', 'id')->where('kind', 'carrier')],
             'max_inbound' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'max_outbound' => ['nullable', 'integer', 'min:1', 'max:100000'],
-            'max_total' => ['nullable', 'integer', 'min:1', 'max:100000'],
-            'inbound_reserve' => ['integer', 'min:0', $request->filled('max_total') ? 'lt:max_total' : 'max:0'],
+            ...Trunk::LINE_RULES,
             'outbound_cps' => ['nullable', 'numeric', 'min:0.1', 'max:10000'],
             'codecs' => ['required', 'array', 'min:1'],
             'codecs.*' => ['string', Rule::in(array_keys(Endpoint::CODECS))],
@@ -267,7 +267,7 @@ class AccountController extends Controller
         ], [
             'carrier_rate_deck_id.exists' => 'Choose carrier rates (not a customer tariff).',
             'codecs.required' => 'Choose at least one codec.',
-            'inbound_reserve.lt' => 'Keep fewer lines for inbound than the bi-directional total.',
+            ...Trunk::LINE_MESSAGES,
         ]);
 
         return [
@@ -275,7 +275,8 @@ class AccountController extends Controller
             'max_inbound' => $data['max_inbound'] ?? null,
             'max_channels' => $data['max_outbound'] ?? null,
             'max_total' => $data['max_total'] ?? null,
-            'inbound_reserve' => $data['inbound_reserve'],
+            'divert_at_pct' => $data['divert_at_pct'],
+            'resume_below_pct' => $data['resume_below_pct'],
             'max_cps' => $data['outbound_cps'] ?? null,
             // Offered in this order (PCMU first).
             'codecs' => array_values(array_intersect(array_keys(Endpoint::CODECS), $data['codecs'])),

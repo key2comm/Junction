@@ -247,23 +247,26 @@ class RoutingSetupTest extends TestCase
             'credit_limit' => 0, 'timezone' => 'UTC', 'codecs' => ['PCMU']];
         $update = fn (array $set) => $this->actingAs($this->admin)->put(route('accounts.update', $carrier), [...$form, ...$set]);
 
-        // 100 lines in and out together; calls out move on with 10 left.
-        $update(['max_total' => 100, 'inbound_reserve' => 10])->assertSessionHasNoErrors();
+        // 100 lines in and out together: calls out diverted from 85 in use, back under 50.
+        $update(['max_total' => 100, 'divert_at_pct' => 85, 'resume_below_pct' => 50])->assertSessionHasNoErrors();
         $trunk = $carrier->fresh()->carrierTrunk;
-        $this->assertSame([100, 10, null, null], [$trunk->max_total, $trunk->inbound_reserve, $trunk->max_inbound, $trunk->max_channels]);
-        $this->actingAs($this->admin)->get(route('accounts.edit', $carrier))->assertInertia(fn (Assert $p) => $p->where('account.max_total', 100)->where('account.inbound_reserve', 10));
-        $this->actingAs($this->admin)->get(route('accounts.show', $carrier))->assertInertia(fn (Assert $p) => $p->where('carrier.max_total', 100)->where('carrier.inbound_reserve', 10));
+        $this->assertSame([100, 85, 50, null, null], [$trunk->max_total, $trunk->divert_at_pct, $trunk->resume_below_pct, $trunk->max_inbound, $trunk->max_channels]);
+        $this->actingAs($this->admin)->get(route('accounts.edit', $carrier))->assertInertia(fn (Assert $p) => $p->where('account.max_total', 100)->where('account.divert_at_pct', 85)->where('account.resume_below_pct', 50));
+        $this->actingAs($this->admin)->get(route('accounts.show', $carrier))->assertInertia(fn (Assert $p) => $p->where('carrier.max_total', 100)->where('carrier.divert_at_pct', 85)->where('carrier.diverting', false));
 
-        // Keeping all the lines (or more) for inbound would leave none for calls out.
-        $update(['max_total' => 100, 'inbound_reserve' => 100])->assertSessionHasErrors('inbound_reserve');
+        // Diverting now: the carrier page says so.
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 85)", [$carrier->id]);
+        $this->actingAs($this->admin)->get(route('accounts.show', $carrier))->assertInertia(fn (Assert $p) => $p->where('carrier.diverting', true));
+
+        $update(['max_total' => 100, 'divert_at_pct' => 101])->assertSessionHasErrors('divert_at_pct');
+        $update(['max_total' => 100, 'divert_at_pct' => 80, 'resume_below_pct' => 90])->assertSessionHasErrors('resume_below_pct');
         $update(['max_total' => 0])->assertSessionHasErrors('max_total');
 
-        // No total: no lines kept for inbound either.
-        $update(['max_total' => '', 'inbound_reserve' => 10])->assertSessionHasNoErrors();
-        $trunk->refresh();
-        $this->assertSame([null, 0], [$trunk->max_total, $trunk->inbound_reserve]);
-        $update(['max_total' => 40, 'inbound_reserve' => ''])->assertSessionHasNoErrors();
-        $this->assertSame([40, 0], [$trunk->fresh()->max_total, $trunk->fresh()->inbound_reserve]);
+        // Left empty: the defaults, 85% and 50%.
+        $update(['max_total' => 40, 'divert_at_pct' => '', 'resume_below_pct' => ''])->assertSessionHasNoErrors();
+        $this->assertSame([40, 85, 50], [$trunk->fresh()->max_total, $trunk->fresh()->divert_at_pct, $trunk->fresh()->resume_below_pct]);
+        $update(['max_total' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($trunk->fresh()->max_total);
     }
 
     public function test_sip_trunks_are_added_on_the_carrier_and_validated(): void
