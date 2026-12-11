@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.10.0 (2026-12-11)
 
 ### Added
 - **Bi-directional lines per carrier.** The carrier form has a new *Max concurrent calls bi-directional*, next to the inbound and outbound limits, for carriers with one two-way trunk: calls in (to its DIDs) and out (calls we send it) count together. For example, 100 lines can be used as 60 in + 40 out. The inbound and outbound limits still apply on their own; leave them empty to let either side use all the lines. A call in over the total is refused with 503 (`channel_limit`), and the caller hears the "Too many calls" message.
