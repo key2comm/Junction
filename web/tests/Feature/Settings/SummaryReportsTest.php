@@ -186,7 +186,7 @@ class SummaryReportsTest extends TestCase
     public function test_summaries_are_validated_and_run_now_uses_the_ai_worker(): void
     {
         Queue::fake();
-        $this->actingAs($this->admin)->get(route('reports.create'))->assertInertia(fn (Assert $p) => $p->has('sections', 10)->where('aiProviders', []));
+        $this->actingAs($this->admin)->get(route('reports.create'))->assertInertia(fn (Assert $p) => $p->has('sections', count(SummaryReport::SECTIONS))->where('aiProviders', []));
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['sections' => []]))->assertSessionHasErrors('sections');
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['ai' => 'openai']))->assertSessionHasErrors('ai'); // no key yet
 
