@@ -50,7 +50,7 @@ class RoutingController extends Controller
 
     public function updateTrunk(Request $request, Trunk $trunk, TrunkController $admin): JsonResponse
     {
-        $request->replace([...$trunk->only(['account_id', 'name', 'rate_deck_id', 'enabled', 'max_channels', 'max_inbound', 'max_cps', 'tech_prefix', 'strip_digits']), ...$request->except('vendor_id')]);
+        $request->replace([...$trunk->only(['account_id', 'name', 'rate_deck_id', 'enabled', 'max_channels', 'max_inbound', 'max_total', 'inbound_reserve', 'max_cps', 'tech_prefix', 'strip_digits']), ...$request->except('vendor_id')]);
         $trunk->update($admin->validated($request, $trunk));
 
         return response()->json(['data' => Present::trunk($trunk->fresh()->load('gateways'), true)]);

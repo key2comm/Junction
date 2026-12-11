@@ -118,6 +118,8 @@ class SelfTest extends Command
                 'Burstable lines: a call over the limit uses one, the next is refused (503)' => fn () => $this->burstLines($esl, $ip),
                 'Channel limit: a DID call counts with calls out (503)' => fn () => $this->inboundLimit($esl, $ip),
                 'Channel limit: a DID call forwarded out counts once' => fn () => $this->forwardCountsOnce($esl, $ip),
+                'Bi-directional lines: a DID call is refused while the carrier has a call out (503)' => fn () => $this->carrierLinesIn($esl, $ip),
+                'Bi-directional lines: a call out skips a carrier whose lines are full' => fn () => $this->carrierLinesOut($esl, $ip),
                 'CPS limit: a call too soon is refused (503)' => fn () => $this->cpsLimit($esl, $ip),
                 // Funds checks only apply while the built-in billing is on (Settings → Billing).
                 ...(Billing::enabled() ? [
@@ -336,6 +338,62 @@ class SelfTest extends Command
         $this->check($cdr->hangup_cause !== 'channel_limit', 'the forward was refused by the channel limit');
 
         return 'forwarded with a limit of 1';
+    }
+
+    /** The carrier's settings are on its first trunk (its routing record). */
+    private function carrierRecord(): Trunk
+    {
+        return Trunk::query()->where('account_id', $this->f['vendor']->id)->orderBy('id')->firstOrFail();
+    }
+
+    /** One bi-directional line on the self-test carrier: a call to its DID while a call out is up is refused. */
+    private function carrierLinesIn(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $record = $this->carrierRecord();
+        $record->forceFill(['max_total' => 1])->saveQuietly();
+        $in = null;
+        try {
+            $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 2, expectAnswer: true,
+                during: function () use ($esl, $ip, &$in) {
+                    $answered = $this->messageAnswered('channel_limit');
+                    $in = $this->placeCall($esl, $ip, self::DID, hold: 30, expectAnswer: $answered, expectRemoteHangup: $answered);
+                });
+        } finally {
+            $record->forceFill(['max_total' => null])->saveQuietly();
+        }
+
+        $this->check($in?->direction === 'pbx_in', 'DID call: direction '.($in?->direction ?? 'none'));
+        $this->check($in?->hangup_cause === 'channel_limit', 'DID call: reason '.($in?->hangup_cause ?? 'none'));
+        $this->check($in->sip_code === 503, "DID call: SIP {$in->sip_code}");
+        $this->check(DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->where('direction', 'in')->exists(),
+            'the full lines were not saved for the alert');
+
+        return 'DID call refused while the carrier had a call out: 503; saved for the alert';
+    }
+
+    /** One bi-directional line, taken by a DID call: a call out isn't sent to that carrier. */
+    private function carrierLinesOut(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $record = $this->carrierRecord();
+        $record->forceFill(['max_total' => 1])->saveQuietly();
+        $out = null;
+        try {
+            // The DID's IVR keeps the call up while the call out is tried.
+            $this->placeCall($esl, $ip, self::DID, hold: 3, expectAnswer: true,
+                during: function () use ($esl, $ip, &$out) {
+                    $out = $this->placeCall($esl, $ip, self::TECH.self::DEST, hold: 0, expectAnswer: false);
+                });
+        } finally {
+            $record->forceFill(['max_total' => null])->saveQuietly();
+        }
+
+        $this->check($out !== null && $out->attemptLog()->count() === 0, 'the call out was sent to the full carrier');
+        $this->check(DB::table('carrier_overflows')->where('account_id', $this->f['vendor']->id)->where('direction', 'out')->exists(),
+            'the full lines were not saved for the alert');
+
+        return 'call out not sent to the full carrier (no other carrier here, so refused); saved for the alert';
     }
 
     /** One call per 10 seconds: a second call right after the first is refused. */

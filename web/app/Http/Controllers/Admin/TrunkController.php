@@ -30,6 +30,10 @@ class TrunkController extends Controller
     public function validated(Request $request, ?Trunk $trunk = null): array
     {
         $request->merge(['enabled' => $request->boolean('enabled'), 'tech_prefix' => trim((string) $request->input('tech_prefix'))]);
+        // Lines kept for inbound only mean something with a bi-directional total.
+        if (! $request->filled('max_total') || ! $request->filled('inbound_reserve')) {
+            $request->merge(['inbound_reserve' => 0]);
+        }
 
         $data = $request->validate([
             'account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('is_vendor', true)],
@@ -39,10 +43,12 @@ class TrunkController extends Controller
             'enabled' => ['boolean'],
             'max_channels' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'max_inbound' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'max_total' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'inbound_reserve' => ['integer', 'min:0', $request->filled('max_total') ? 'lt:max_total' : 'max:0'],
             'max_cps' => ['nullable', 'numeric', 'min:0.1', 'max:10000'],
             'tech_prefix' => ['nullable', 'string', 'max:16', 'regex:/^[0-9#*]*$/'],
             'strip_digits' => ['nullable', 'integer', 'min:0', 'max:15'],
-        ], ['account_id.exists' => 'Choose an account marked as a carrier.', 'rate_deck_id.exists' => 'Choose carrier rates (not a customer tariff).']);
+        ], ['account_id.exists' => 'Choose an account marked as a carrier.', 'inbound_reserve.lt' => 'Keep fewer lines for inbound than the bi-directional total.', 'rate_deck_id.exists' => 'Choose carrier rates (not a customer tariff).']);
 
         return [...$data, 'tech_prefix' => $data['tech_prefix'] ?? '', 'strip_digits' => $data['strip_digits'] ?? 0];
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Bi-directional lines per carrier.** The carrier form has a new *Max concurrent calls bi-directional*, next to the inbound and outbound limits, for carriers with one two-way trunk: calls in (to its DIDs) and out (calls we send it) count together. For example, 100 lines can be used as 60 in + 40 out. The inbound and outbound limits still apply on their own; leave them empty to let either side use all the lines.
+  - *Lines kept for inbound*: when only this many of the lines are free, calls out go to the next carrier in the routing plan instead, even if it costs more, so calls in still get through. With 0, calls out move on only when all the lines are in use. A call in over the total is refused with 503 (`channel_limit`), and the caller hears the "Too many calls" message.
+  - A new alert, **Carrier lines full** (on by default), emails the alert address when a carrier's lines fill up: calls out were sent to other carriers, or calls in were refused. It resolves by itself after 10 quiet minutes.
+  - Counted across all FreeSWITCH servers when Kamailio is in use. The carrier page shows the total, and the REST API has `max_total` and `inbound_reserve` on trunks.
+  - The self-test has two new scenarios: a DID call is refused while the carrier's only line has a call out, and a call out isn't sent to a carrier whose lines are full.
+
 ## v2.9.0 (2026-12-09)
 
 ### Added

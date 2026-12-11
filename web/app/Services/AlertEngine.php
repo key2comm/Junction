@@ -38,6 +38,8 @@ class AlertEngine
             'help' => "A trunk's answer rate over the last hour is below {asr}% (with at least {min_attempts} attempts)."],
         'vendor_pdd_high' => ['label' => 'Carrier PDD high', 'kind' => 'operational', 'severity' => 'warning',
             'help' => "A trunk's average post-dial delay over the last hour is above {pdd_ms} ms (with at least {min_attempts} measured attempts)."],
+        'carrier_lines_full' => ['label' => 'Carrier lines full', 'kind' => 'operational', 'severity' => 'warning',
+            'help' => "A carrier's bi-directional lines (in + out together) were full, or down to the lines kept for inbound, within the last {minutes} minutes: calls out went to the next carrier, or calls in were refused."],
         'gateway_failing' => ['label' => 'Gateway failing', 'kind' => 'operational', 'severity' => 'critical',
             'help' => "A gateway's last {attempts} attempts (within the last hour) all failed."],
         // Calls the switch refused, per customer: usually a missing rate or a dialing rule to fix.
@@ -329,6 +331,37 @@ class AlertEngine
             ->map(fn ($r) => ['key' => "vendor_pdd_high:{$r->trunk_id}", 'account_id' => $r->account_id, 'trunk_id' => $r->trunk_id,
                 'title' => sprintf('%s / %s: average PDD %.1fs over the last hour', $this->code($r->account_id), $r->name, $r->pdd / 1000),
                 'details' => ['pdd_ms' => (int) round($r->pdd), 'measured' => (int) $r->pdd_n]])->values()->all();
+    }
+
+    /** Carriers whose bi-directional lines FreeSWITCH found full lately (softswitch_carrier_full()). */
+    private function checkCarrierLinesFull(array $p): array
+    {
+        $minutes = max(1, (int) ($p['minutes'] ?? 10));
+        $rows = DB::table('carrier_overflows as o')->join('accounts as a', 'a.id', '=', 'o.account_id')
+            ->where('o.last_at', '>=', now()->subMinutes($minutes))->whereNotIn('o.account_id', $this->excluded())
+            ->orderBy('o.account_id')->get(['o.*', 'a.code', 'a.name']);
+
+        return $rows->groupBy('account_id')->map(function (Collection $events, int|string $id) {
+            $out = $events->firstWhere('direction', 'out');
+            $in = $events->firstWhere('direction', 'in');
+            $trunk = DB::table('trunks')->where('account_id', $id)->orderBy('id')->first(['id', 'max_total', 'inbound_reserve']);
+            $total = (int) ($trunk->max_total ?? $events->first()->max_total);
+            $what = array_filter([
+                $out ? 'calls out sent to other carriers' : null,
+                $in ? 'calls in refused' : null,
+            ]);
+
+            return ['key' => "carrier_lines_full:{$id}", 'account_id' => (int) $id, 'trunk_id' => $trunk?->id,
+                'title' => sprintf('%s: bi-directional lines full (%d lines): %s', $events->first()->code, $total, implode(', ', $what)),
+                'details' => array_filter([
+                    'carrier' => $events->first()->name,
+                    'bi_directional_lines' => $total,
+                    'kept_for_inbound' => (int) ($trunk->inbound_reserve ?? 0),
+                    'calls_up_when_calls_out_moved' => $out ? (int) $out->calls : null,
+                    'calls_out_moved_last_at' => $out ? (string) $out->last_at : null,
+                    'calls_in_refused_last_at' => $in ? (string) $in->last_at : null,
+                ], fn ($v) => $v !== null)];
+        })->values()->all();
     }
 
     private function checkGatewayFailing(array $p): array

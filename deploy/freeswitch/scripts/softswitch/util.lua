@@ -146,6 +146,21 @@ function M.new(session)
     return found
   end
 
+  -- A carrier's bi-directional lines were full: a call out moved to the next
+  -- carrier ("out") or a call in was refused ("in"). Saved for the "Carrier
+  -- lines full" alert, at most once a minute per carrier and direction.
+  function u.carrier_full(carrier_id, direction, calls)
+    carrier_id = tonumber(carrier_id)
+    if not carrier_id or (direction ~= "in" and direction ~= "out") then return end
+    local key = "softswitch_carrier_full_" .. direction .. "_" .. carrier_id
+    local now = os.time()
+    if now - (tonumber(freeswitch.getGlobalVariable(key)) or 0) < 60 then return end
+    freeswitch.API():execute("global_setvar", key .. "=" .. now)
+    u.log("NOTICE", "carrier " .. carrier_id .. ": bi-directional lines full (" .. (tonumber(calls) or 0) .. " calls up)"
+      .. (direction == "out" and ", call out sent to the next carrier" or ", call in refused"))
+    u.row(string.format("SELECT softswitch_carrier_full(%d, '%s', %d)", carrier_id, direction, tonumber(calls) or 0))
+  end
+
   return u
 end
 

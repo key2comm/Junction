@@ -217,6 +217,33 @@ class AlertsTest extends TestCase
         $this->assertSame(2, Alert::query()->count()); // a new occurrence opens a new alert
     }
 
+    public function test_full_carrier_lines_are_alerted_and_resolve(): void
+    {
+        Settings::put(['mail.host' => 'smtp.example.com', 'mail.from_address' => 'alerts@switch.example', 'mail.admin_address' => 'noc@switch.example']);
+        $this->trunk->update(['max_total' => 100, 'inbound_reserve' => 10]);
+        $vendor = $this->trunk->account_id;
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 90)", [$vendor]);
+
+        $this->run_();
+        $this->run_(); // still happening: no second email
+
+        $alert = Alert::query()->where('type', 'carrier_lines_full')->sole();
+        $this->assertSame([$vendor, $this->trunk->id, 'warning'], [$alert->account_id, $alert->trunk_id, $alert->severity]);
+        $this->assertSame('VEND: bi-directional lines full (100 lines): calls out sent to other carriers', $alert->title);
+        $this->assertSame([100, 10, 90], [$alert->details['bi_directional_lines'], $alert->details['kept_for_inbound'], $alert->details['calls_up_when_calls_out_moved']]);
+        Mail::assertSent(AlertMail::class, 1);
+
+        // Calls in refused too: the same alert says so.
+        DB::select("SELECT softswitch_carrier_full(?, 'in', 100)", [$vendor]);
+        $this->run_();
+        $this->assertStringEndsWith('calls out sent to other carriers, calls in refused', $alert->fresh()->title);
+
+        // Quiet for 10 minutes: resolved.
+        DB::table('carrier_overflows')->update(['last_at' => now()->subMinutes(11)]);
+        $this->run_();
+        $this->assertSame('resolved', $alert->fresh()->status);
+    }
+
     public function test_self_test_accounts_are_ignored(): void
     {
         $self = Account::factory()->create(['code' => 'SELFTEST-C']);

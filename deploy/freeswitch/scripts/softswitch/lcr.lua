@@ -110,6 +110,18 @@ function M.run(session, u, ctx)
       options[tonumber(row.gateway_id)] = row
     end)
   end
+  -- Per trunk: its carrier's bi-directional lines (calls in and out together).
+  local trunk_ids = {}
+  for _, a in pairs(attempts) do table.insert(trunk_ids, a.trunk_id) end
+  if #trunk_ids > 0 then
+    dbh:query("SELECT * FROM softswitch_carrier_lines(ARRAY[" .. table.concat(trunk_ids, ",") .. "]::bigint[])", function(row)
+      for _, a in pairs(attempts) do
+        if a.trunk_id == tonumber(row.trunk_id) then
+          a.carrier_id, a.max_total, a.out_limit = tonumber(row.carrier_id), tonumber(row.max_total), tonumber(row.out_limit)
+        end
+      end
+    end)
+  end
   dbh:release()
 
   if not first then
@@ -156,9 +168,16 @@ function M.run(session, u, ctx)
     if edge_from and not (o and o.has_from_domain == "t") then return edge_from end
   end
 
+  -- A DID call from this carrier being forwarded out through it again: already
+  -- counted in its bi-directional lines (route.lua), so not counted (or released) here.
+  local function carrier_counted(a)
+    return a.carrier_id ~= nil and var("softswitch_carrier_in_counted") == tostring(a.carrier_id)
+  end
+
   -- Behind Kamailio: what it counts on a vendor leg of trunk a.
   local function edge_counters(a)
     local counters = { { "trunk:" .. a.trunk_id, a.max_channels } }
+    if a.out_limit and not carrier_counted(a) then table.insert(counters, { "carrier_total:" .. a.carrier_id, a.out_limit }) end
     if not edge_counted then table.insert(counters, { "customer:" .. account_id, lines }) end
     for _, c in ipairs(ctx.counters or {}) do table.insert(counters, c) end
     return util.edge_count(counters)
@@ -212,10 +231,23 @@ function M.run(session, u, ctx)
       local usage = tonumber(api:execute("limit_usage", "hash softswitch_trunk " .. a.trunk_id)) or 0
       trunk_ok = usage < a.max_channels
     end
+    -- Its carrier's bi-directional lines: calls out move on to the next carrier
+    -- (whatever it costs) once only the lines kept for calls in are left.
+    local carrier_full = false
+    if trunk_ok and a.out_limit and not carrier_counted(a) then
+      local usage = tonumber(api:execute("limit_usage", "hash softswitch_carrier_total " .. a.carrier_id)) or 0
+      carrier_full = usage >= a.out_limit
+      if carrier_full then u.carrier_full(a.carrier_id, "out", usage) end
+    end
 
     local stop = false
-    if trunk_ok then
+    if carrier_full then
+      last_cause = "NORMAL_CIRCUIT_CONGESTION"
+      u.log("INFO", "trunk " .. a.trunk_id .. ": its carrier's bi-directional lines are full, skipped")
+    elseif trunk_ok then
       session:execute("limit", "hash softswitch_trunk " .. a.trunk_id .. " -1")
+      local count_carrier = a.out_limit and not carrier_counted(a)
+      if count_carrier then session:execute("limit", "hash softswitch_carrier_total " .. a.carrier_id .. " -1") end
       for _, gw in ipairs(a.gateways) do
         if not session:ready() then stop = true; break end
         local started = os.time()
@@ -233,10 +265,12 @@ function M.run(session, u, ctx)
         -- Kamailio found a counter full (calls on all FreeSWITCH nodes): the leg
         -- never reached the carrier, so it isn't an attempt.
         local full = not answered and util.edge_limited(var)
-        if full == "trunk" then
+        if full == "trunk" or full == "carrier_total" then
           -- Like a full trunk here: skip it (all its gateways), try the next.
           last_cause = "NORMAL_CIRCUIT_CONGESTION"
-          u.log("INFO", "trunk " .. a.trunk_id .. " at its channel limit (counted by Kamailio), skipped")
+          if full == "carrier_total" then u.carrier_full(a.carrier_id, "out", a.out_limit) end
+          u.log("INFO", "trunk " .. a.trunk_id .. " at its " .. (full == "trunk" and "channel limit" or "carrier's bi-directional lines")
+            .. " (counted by Kamailio), skipped")
           break
         elseif full then
           -- The customer's (or its device's) own limit: refuse the call, as lcr/route.lua would.
@@ -266,6 +300,7 @@ function M.run(session, u, ctx)
       end
       if stop then break end
       api:execute("uuid_limit_release", uuid .. " hash softswitch_trunk " .. a.trunk_id)
+      if count_carrier then api:execute("uuid_limit_release", uuid .. " hash softswitch_carrier_total " .. a.carrier_id) end
     else
       last_cause = "NORMAL_CIRCUIT_CONGESTION"
       u.log("INFO", "trunk " .. a.trunk_id .. " at its channel limit, skipped")

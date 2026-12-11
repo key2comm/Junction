@@ -13,10 +13,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * A carrier's routing record (one per carrier, edited on the carrier form):
  * carrier rates, inbound/outbound concurrent calls (max_inbound / max_channels),
- * codecs and number format, plus its SIP trunks (gateways). Not shown as a
+ * bi-directional lines (max_total: in and out together, less inbound_reserve
+ * lines kept for calls in before calls out move to the next carrier), codecs and number format, plus its SIP trunks (gateways). Not shown as a
  * separate thing in the UI.
  */
-#[Fillable(['account_id', 'name', 'rate_deck_id', 'enabled', 'max_channels', 'max_inbound', 'codecs', 'max_cps', 'tech_prefix', 'strip_digits'])]
+#[Fillable(['account_id', 'name', 'rate_deck_id', 'enabled', 'max_channels', 'max_inbound', 'max_total', 'inbound_reserve', 'codecs', 'max_cps', 'tech_prefix', 'strip_digits'])]
 class Trunk extends Model
 {
     /** @use HasFactory<TrunkFactory> */
@@ -28,6 +29,8 @@ class Trunk extends Model
             'enabled' => 'boolean',
             'max_channels' => 'integer',
             'max_inbound' => 'integer',
+            'max_total' => 'integer',
+            'inbound_reserve' => 'integer',
             'codecs' => 'array',
             'max_cps' => 'decimal:2',
             'strip_digits' => 'integer',

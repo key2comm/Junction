@@ -103,7 +103,7 @@ final class Present
     {
         return [
             'id' => $t->id, 'vendor_id' => $t->account_id, 'name' => $t->name, 'rate_deck_id' => $t->rate_deck_id, 'enabled' => $t->enabled,
-            'max_channels' => $t->max_channels, 'max_inbound' => $t->max_inbound, 'codecs' => $t->codecs, 'max_cps' => $t->max_cps, 'tech_prefix' => $t->tech_prefix, 'strip_digits' => $t->strip_digits,
+            'max_channels' => $t->max_channels, 'max_inbound' => $t->max_inbound, 'max_total' => $t->max_total, 'inbound_reserve' => $t->inbound_reserve, 'codecs' => $t->codecs, 'max_cps' => $t->max_cps, 'tech_prefix' => $t->tech_prefix, 'strip_digits' => $t->strip_digits,
             ...($withGateways ? ['gateways' => $t->gateways->map(fn ($g) => self::gateway($g))->all()] : []),
         ];
     }

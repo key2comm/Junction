@@ -34,11 +34,12 @@ local from_edge = edge_ip ~= "" and src_ip == edge_ip and var("sofia_profile_nam
 -- Kamailio also counts the call's limits across all FreeSWITCH nodes
 -- (softswitch_edge_limits); X-SS-Limit says which one it found full. The call
 -- is refused here, so it's recorded like any other refused call.
-local edge_limit
+local edge_limit, edge_limit_counter
 if from_edge then
   src_ip = var("sip_h_X-SS-Src-IP") or ""
-  local l = var("sip_h_X-SS-Limit")
-  if l == "channel_limit" or l == "cps_limit" then edge_limit = l end
+  -- "channel_limit carrier_total:5": the kind of limit, then the full counter.
+  local l, c = (var("sip_h_X-SS-Limit") or ""):match("^([a-z_]+)%s*([a-z_]*:?%d*)$")
+  if l == "channel_limit" or l == "cps_limit" then edge_limit, edge_limit_counter = l, c end
 end
 -- Did Kamailio count this call against the customer's limits on the way in?
 local function edge_counted(account_id)
@@ -87,6 +88,19 @@ if did then
       return u.reject_with_message("channel_limit")
     end
   end
+  -- ...and its bi-directional lines (calls in and out together; lcr.lua counts
+  -- calls out in the same hash).
+  if tonumber(did.provider_id) then
+    local total = u.row(string.format("SELECT softswitch_carrier_total(%d) AS n", tonumber(did.provider_id)))
+    if total and tonumber(total.n) then
+      if not endpoint.count(session, "softswitch_carrier_total", did.provider_id, total.n) then
+        u.carrier_full(did.provider_id, "in", total.n)
+        return u.reject_with_message("channel_limit")
+      end
+      -- A DID call forwarded out through the same carrier: lcr.lua leaves this count alone.
+      setvar("softswitch_carrier_in_counted", tostring(tonumber(did.provider_id)))
+    end
+  end
   -- The customer's concurrent calls (Max concurrent calls + burstable lines),
   -- shared with its calls out (lcr.lua counts those in the same hash; a DID
   -- call it forwards out isn't counted twice).
@@ -96,7 +110,12 @@ if did then
     return u.reject_with_message("channel_limit")
   end
   if edge_counted(did.account_id) then setvar("softswitch_edge_counted", tostring(tonumber(did.account_id))) end
-  if edge_limit then return u.reject_with_message(edge_limit) end
+  if edge_limit then
+    if tonumber(did.provider_id) and edge_limit_counter == "carrier_total:" .. tonumber(did.provider_id) then
+      u.carrier_full(did.provider_id, "in", 0)
+    end
+    return u.reject_with_message(edge_limit)
+  end
   local pbx = require "softswitch.pbx"
   return pbx.inbound(session, u, tonumber(did.account_id), did.dest_type, did.dest_target)
 end

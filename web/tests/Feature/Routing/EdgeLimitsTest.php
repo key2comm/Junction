@@ -5,6 +5,7 @@ namespace Tests\Feature\Routing;
 use App\Models\Account;
 use App\Models\AccountIp;
 use App\Models\PbxDid;
+use App\Models\Trunk;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -77,8 +78,53 @@ class EdgeLimitsTest extends TestCase
         $this->assertSame([], $this->limits('203.0.113.9', '14165550100'));
     }
 
+    public function test_a_carriers_bi_directional_lines_count_calls_in_and_out_together(): void
+    {
+        $customer = Account::factory()->create(['is_customer' => true]);
+        $provider = Account::factory()->vendor()->create();
+        $first = Trunk::factory()->for($provider, 'account')->create(['max_inbound' => 60, 'max_total' => 100, 'inbound_reserve' => 10]);
+        $second = Trunk::factory()->for($provider, 'account')->create(['max_total' => 5]); // the carrier's settings are on its first
+        PbxDid::create(['account_id' => $customer->id, 'provider_account_id' => $provider->id, 'number' => '14165550100', 'destination' => ['type' => 'hangup']]);
+
+        // A call in: the provider's inbound limit and its bi-directional lines (all 100).
+        $this->assertSame(["carrier_in:{$provider->id}|60||", "carrier_total:{$provider->id}|100||"], $this->limits('203.0.113.9', '14165550100'));
+        $this->assertSame(100, DB::scalar('SELECT softswitch_carrier_total(?)', [$provider->id]));
+
+        // Calls out: up to 90, keeping 10 for calls in; any trunk of the carrier.
+        $lines = DB::select('SELECT * FROM softswitch_carrier_lines(?::bigint[]) ORDER BY trunk_id', ['{'.$first->id.','.$second->id.'}']);
+        $this->assertSame([[$first->id, $provider->id, 100, 90], [$second->id, $provider->id, 100, 90]],
+            array_map(fn ($r) => [$r->trunk_id, $r->carrier_id, $r->max_total, $r->out_limit], $lines));
+
+        // No combined limit: nothing to count.
+        $first->update(['max_total' => null, 'inbound_reserve' => 0]);
+        $this->assertSame(["carrier_in:{$provider->id}|60||"], $this->limits('203.0.113.9', '14165550100'));
+        $this->assertSame([], DB::select('SELECT * FROM softswitch_carrier_lines(?::bigint[])', ['{'.$first->id.'}']));
+    }
+
+    public function test_full_lines_are_saved_for_the_alert(): void
+    {
+        $provider = Account::factory()->vendor()->create();
+        $trunk = Trunk::factory()->for($provider, 'account')->create(['max_total' => 20]);
+
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 18)", [$provider->id]);
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 19)", [$provider->id]);
+        DB::select("SELECT softswitch_carrier_full(?, 'in', 20)", [$provider->id]);
+        DB::select("SELECT softswitch_carrier_full(?, 'sideways', 20)", [$provider->id]);
+        $rows = DB::table('carrier_overflows')->orderBy('direction')->get();
+        $this->assertSame([['in', 20, 20], ['out', 19, 20]], $rows->map(fn ($r) => [$r->direction, $r->calls, $r->max_total])->all());
+
+        // A carrier without the limit (any more): nothing saved.
+        $trunk->update(['max_total' => null]);
+        DB::table('carrier_overflows')->delete();
+        DB::select("SELECT softswitch_carrier_full(?, 'out', 5)", [$provider->id]);
+        $this->assertSame(0, DB::table('carrier_overflows')->count());
+    }
+
     public function test_only_the_roles_the_installer_grants_may_call_it(): void
     {
+        foreach (['softswitch_carrier_total(bigint)', 'softswitch_carrier_lines(bigint[])', 'softswitch_carrier_full(bigint, text, integer)'] as $f) {
+            $this->assertFalse((bool) DB::scalar("SELECT has_function_privilege('public', '{$f}', 'EXECUTE')"), $f);
+        }
         $this->assertFalse((bool) DB::scalar("SELECT has_function_privilege('public', 'softswitch_edge_limits(inet, text, text, text)', 'EXECUTE')"));
         $this->assertFalse((bool) DB::scalar("SELECT has_function_privilege('public', 'softswitch_account_lines(bigint)', 'EXECUTE')"));
     }

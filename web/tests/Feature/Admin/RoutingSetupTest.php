@@ -240,6 +240,32 @@ class RoutingSetupTest extends TestCase
             ->where('carrier.trunk_id', $trunk->id)->where('carrier.codecs', ['G.711 A-law'])->has('carrier.sip_trunks', 0));
     }
 
+    public function test_a_carrier_can_have_bi_directional_lines(): void
+    {
+        $carrier = Account::factory()->vendor()->create(['code' => 'ACME']);
+        $form = ['name' => 'Acme', 'code' => 'ACME', 'role' => 'carrier', 'status' => 'active', 'currency' => 'USD', 'billing_type' => 'postpaid',
+            'credit_limit' => 0, 'timezone' => 'UTC', 'codecs' => ['PCMU']];
+        $update = fn (array $set) => $this->actingAs($this->admin)->put(route('accounts.update', $carrier), [...$form, ...$set]);
+
+        // 100 lines in and out together; calls out move on with 10 left.
+        $update(['max_total' => 100, 'inbound_reserve' => 10])->assertSessionHasNoErrors();
+        $trunk = $carrier->fresh()->carrierTrunk;
+        $this->assertSame([100, 10, null, null], [$trunk->max_total, $trunk->inbound_reserve, $trunk->max_inbound, $trunk->max_channels]);
+        $this->actingAs($this->admin)->get(route('accounts.edit', $carrier))->assertInertia(fn (Assert $p) => $p->where('account.max_total', 100)->where('account.inbound_reserve', 10));
+        $this->actingAs($this->admin)->get(route('accounts.show', $carrier))->assertInertia(fn (Assert $p) => $p->where('carrier.max_total', 100)->where('carrier.inbound_reserve', 10));
+
+        // Keeping all the lines (or more) for inbound would leave none for calls out.
+        $update(['max_total' => 100, 'inbound_reserve' => 100])->assertSessionHasErrors('inbound_reserve');
+        $update(['max_total' => 0])->assertSessionHasErrors('max_total');
+
+        // No total: no lines kept for inbound either.
+        $update(['max_total' => '', 'inbound_reserve' => 10])->assertSessionHasNoErrors();
+        $trunk->refresh();
+        $this->assertSame([null, 0], [$trunk->max_total, $trunk->inbound_reserve]);
+        $update(['max_total' => 40, 'inbound_reserve' => ''])->assertSessionHasNoErrors();
+        $this->assertSame([40, 0], [$trunk->fresh()->max_total, $trunk->fresh()->inbound_reserve]);
+    }
+
     public function test_sip_trunks_are_added_on_the_carrier_and_validated(): void
     {
         $carrier = Account::factory()->vendor()->create(['code' => 'ACME']);

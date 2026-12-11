@@ -58,6 +58,8 @@ export type AccountFormValues = {
     carrier_rate_deck_id: number | null;
     max_inbound: number | null;
     max_outbound: number | null;
+    max_total: number | null;
+    inbound_reserve: number;
     outbound_cps: string | null;
     codecs: string[];
     tech_prefix: string;
@@ -327,6 +329,26 @@ const isNew = !props.account || !('id' in props.account);
                 <Input id="max_outbound" name="max_outbound" type="number" min="1" :default-value="v.max_outbound ?? ''" placeholder="Unlimited" />
                 <p class="small text-secondary">Calls we send it at once. When full, calls go to the next carrier in the LCR group.</p>
                 <InputError :message="errors.max_outbound" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="max_total">Max concurrent calls bi-directional</Label>
+                <Input id="max_total" name="max_total" type="number" min="1" :default-value="v.max_total ?? ''" placeholder="Unlimited" />
+                <p class="small text-secondary">
+                    For a two-way trunk: calls in and out counted together, e.g. 100 shared as 60 in + 40 out. The limits in and out above still
+                    apply on their own; leave them empty to let either side use all the lines.
+                </p>
+                <InputError :message="errors.max_total" />
+            </div>
+
+            <div class="ss-grid gap-2">
+                <Label for="inbound_reserve">Lines kept for inbound</Label>
+                <Input id="inbound_reserve" name="inbound_reserve" type="number" min="0" :default-value="v.inbound_reserve ?? 0" />
+                <p class="small text-secondary">
+                    When only this many bi-directional lines are free, calls out go to the next carrier instead (even if it costs more), so calls
+                    in still get through. 0: only when all the lines are in use. Either way an alert is emailed (Alerts → Carrier lines full).
+                </p>
+                <InputError :message="errors.inbound_reserve" />
             </div>
 
             <div class="ss-grid gap-2 ss-span-sm-2">
