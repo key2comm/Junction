@@ -23,7 +23,7 @@ class DatabaseFunctionsTest extends TestCase
         // Not callable by everyone: only the roles the installer grants.
         $this->assertFalse((bool) DB::scalar("SELECT has_function_privilege('public', 'softswitch_route(bigint, text, uuid, timestamptz, integer)', 'EXECUTE')"));
 
-        $this->assertSame(['softswitch_edge.sql', 'softswitch_error_message.sql', 'softswitch_lines.sql', 'softswitch_route.sql', 'softswitch_stir.sql'], DatabaseFunctions::apply()); // applying again is harmless
+        $this->assertSame(['softswitch_carrier_lines.sql', 'softswitch_edge.sql', 'softswitch_error_message.sql', 'softswitch_lines.sql', 'softswitch_route.sql', 'softswitch_stir.sql'], DatabaseFunctions::apply()); // applying again is harmless
     }
 
     public function test_migrations_neither_define_it_nor_load_each_other(): void

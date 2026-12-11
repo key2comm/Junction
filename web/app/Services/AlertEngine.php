@@ -38,6 +38,8 @@ class AlertEngine
             'help' => "A trunk's answer rate over the last hour is below {asr}% (with at least {min_attempts} attempts)."],
         'vendor_pdd_high' => ['label' => 'Carrier PDD high', 'kind' => 'operational', 'severity' => 'warning',
             'help' => "A trunk's average post-dial delay over the last hour is above {pdd_ms} ms (with at least {min_attempts} measured attempts)."],
+        'carrier_lines_full' => ['label' => 'Carrier lines full', 'kind' => 'operational', 'severity' => 'warning',
+            'help' => "A carrier's bi-directional lines (in + out together) reached the point where new calls out are diverted to other carriers, even at a loss (e.g. 85% in use); it resolves once they're back under the resume point (e.g. 50%). Also when calls in were refused, all lines in use, within the last {minutes} minutes."],
         'gateway_failing' => ['label' => 'Gateway failing', 'kind' => 'operational', 'severity' => 'critical',
             'help' => "A gateway's last {attempts} attempts (within the last hour) all failed."],
         // Calls the switch refused, per customer: usually a missing rate or a dialing rule to fix.
@@ -329,6 +331,49 @@ class AlertEngine
             ->map(fn ($r) => ['key' => "vendor_pdd_high:{$r->trunk_id}", 'account_id' => $r->account_id, 'trunk_id' => $r->trunk_id,
                 'title' => sprintf('%s / %s: average PDD %.1fs over the last hour', $this->code($r->account_id), $r->name, $r->pdd / 1000),
                 'details' => ['pdd_ms' => (int) round($r->pdd), 'measured' => (int) $r->pdd_n]])->values()->all();
+    }
+
+    /**
+     * Carriers whose calls out are being diverted (their bi-directional lines
+     * reached the divert point, until they're back under the resume point),
+     * or whose calls in were refused lately (all lines in use).
+     */
+    private function checkCarrierLinesFull(array $p): array
+    {
+        $minutes = max(1, (int) ($p['minutes'] ?? 10));
+        $rows = DB::table('carrier_overflows as o')->join('accounts as a', 'a.id', '=', 'o.account_id')
+            ->where(fn ($q) => $q->where(fn ($q) => $q->where('o.direction', 'out')->where('o.active', true))
+                ->orWhere(fn ($q) => $q->where('o.direction', 'in')->where('o.last_at', '>=', now()->subMinutes($minutes))))
+            ->whereNotIn('o.account_id', $this->excluded())
+            ->orderBy('o.account_id')->get(['o.*', 'a.code', 'a.name']);
+
+        return $rows->groupBy('account_id')->map(function (Collection $events, int|string $id) {
+            $out = $events->firstWhere('direction', 'out');
+            $in = $events->firstWhere('direction', 'in');
+            $trunk = DB::table('trunks')->where('account_id', $id)->orderBy('id')->first(['id', 'max_total', 'divert_at_pct', 'resume_below_pct']);
+            $total = (int) ($trunk->max_total ?? $events->first()->max_total);
+            $divert = (int) ($trunk->divert_at_pct ?? 85);
+            $resume = (int) ($trunk->resume_below_pct ?? 50);
+            $code = $events->first()->code;
+            $title = $out
+                ? sprintf('%s at %d%% of its %d bi-directional lines: new calls out go to other carriers, even at a loss, until under %d%%', $code, $divert, $total, $resume)
+                : sprintf('%s: all %d bi-directional lines in use, calls in refused', $code, $total);
+            if ($out && $in) {
+                $title .= '; calls in refused too';
+            }
+
+            return ['key' => "carrier_lines_full:{$id}", 'account_id' => (int) $id, 'trunk_id' => $trunk?->id,
+                'title' => $title,
+                'details' => array_filter([
+                    'carrier' => $events->first()->name,
+                    'bi_directional_lines' => $total,
+                    'divert_at_percent' => $divert,
+                    'back_to_normal_under_percent' => $resume,
+                    'calls_up_when_diverting_started' => $out ? (int) $out->calls : null,
+                    'diverting_since' => $out ? (string) $out->started_at : null,
+                    'calls_in_refused_last_at' => $in ? (string) $in->last_at : null,
+                ], fn ($v) => $v !== null)];
+        })->values()->all();
     }
 
     private function checkGatewayFailing(array $p): array

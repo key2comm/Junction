@@ -70,6 +70,10 @@ const props = defineProps<{
         rate_deck: { id: number; name: string; currency: string } | null;
         max_inbound: number | null;
         max_outbound: number | null;
+        max_total: number | null;
+        divert_at_pct: number;
+        resume_below_pct: number;
+        diverting: boolean;
         outbound_cps: string | null;
         codecs: string[];
         tech_prefix: string;
@@ -333,6 +337,19 @@ const select = 'form-select w-auto';
                     <div>
                         <dt class="text-secondary small">Concurrent calls in / out</dt>
                         <dd class="tabular-nums">{{ carrier.max_inbound ?? '∞' }} / {{ carrier.max_outbound ?? '∞' }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-secondary small">Bi-directional (in + out)</dt>
+                        <dd class="tabular-nums">
+                            <template v-if="carrier.max_total === null">No limit</template>
+                            <template v-else>
+                                {{ carrier.max_total }} lines
+                                <span class="d-block small text-secondary">
+                                    Calls out diverted to other carriers at {{ carrier.divert_at_pct }}% in use, back to normal under {{ carrier.resume_below_pct }}%.
+                                </span>
+                                <span v-if="carrier.diverting" class="d-block small text-warning">Calls out are being diverted now.</span>
+                            </template>
+                        </dd>
                     </div>
                     <div>
                         <dt class="text-secondary small">Codecs</dt>
