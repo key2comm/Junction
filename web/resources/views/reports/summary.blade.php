@@ -88,6 +88,32 @@
         </table>
     @endisset
 
+    @isset($data['carrier_peaks'])
+        <h2 style="{{ $h2 }}">{{ $sections['carrier_peaks'] }}</h2>
+        <p style="font-size:12px;color:#667382;margin:0 0 8px;">The most calls up at once with each carrier: calls out to its trunks (ringing included) and calls in to the DIDs it provides.</p>
+        @forelse ($data['carrier_peaks'] as $c)
+            @php
+                $rows = $c['by_hour'] ?? $c['by_day'];
+                $max = max(1, max(array_column($rows, 'peak')));
+                $limit = fn ($v) => $v === null ? 'no limit' : 'limit '.$n($v);
+            @endphp
+            <p style="font-size:13px;margin:14px 0 4px;"><strong>{{ $c['carrier'] }}</strong> peaked at <strong>{{ $n($c['peak']) }}</strong> concurrent calls, {{ $c['peak_at'] }}.
+                <span style="color:#667382;">Most out: {{ $n($c['peak_out']) }} ({{ $limit($c['limit_out']) }}) · most in: {{ $n($c['peak_in']) }} ({{ $limit($c['limit_in']) }})</span></p>
+            <table role="presentation" style="width:100%;border-collapse:collapse;">
+                <tr><th style="{{ $th }}">{{ isset($c['by_hour']) ? 'Hour' : 'Day (busiest hour)' }}</th><th style="{{ $th }}"></th>
+                    <th style="{{ $th }}text-align:right;">Peak</th><th style="{{ $th }}text-align:right;">Out</th><th style="{{ $th }}text-align:right;">In</th></tr>
+                @foreach ($rows as $r)
+                    @continue($r['peak'] === 0 && isset($c['by_hour']))
+                    <tr><td style="{{ $td }}white-space:nowrap;">{{ isset($c['by_hour']) ? $r['hour'] : $r['day'].' ('.$r['hour'].')' }}</td>
+                        <td style="{{ $td }}width:40%;"><div style="background:#066fd1;height:9px;border-radius:2px;width:{{ round($r['peak'] * 100 / $max) }}%;min-width:{{ $r['peak'] ? 2 : 0 }}px;"></div></td>
+                        <td style="{{ $tdr }}"><strong>{{ $n($r['peak']) }}</strong></td><td style="{{ $tdr }}">{{ $n($r['out']) }}</td><td style="{{ $tdr }}">{{ $n($r['in']) }}</td></tr>
+                @endforeach
+            </table>
+        @empty
+            {!! $none !!}
+        @endforelse
+    @endisset
+
     @isset($data['failures'])
         <h2 style="{{ $h2 }}">{{ $sections['failures'] }}</h2>
         @if ($data['failures']['not_answered'])

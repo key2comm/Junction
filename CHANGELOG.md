@@ -8,6 +8,10 @@
   - A new alert, **Carrier lines full** (on by default), emails the alert address when a carrier reaches its divert point ("at 85% of its 100 bi-directional lines: new calls out go to other carriers, even at a loss, until under 50%"), and when calls in are refused because all the lines are in use. It resolves when the carrier is back under its resume point.
   - Counted across all FreeSWITCH servers when Kamailio is in use. The REST API has `max_total`, `divert_at_pct` and `resume_below_pct` on trunks.
   - The self-test has three new scenarios: a DID call is refused while the carrier's only line has a call out, a call out isn't sent to a carrier whose lines are full, and calls out stay diverted until the carrier is under its resume point.
+- **Reports: Carrier peak concurrent calls.** A new section for summary reports (Settings → Reports; tick it on an existing report to add it). For each carrier it shows the most calls you had up with it at once, and when. For example: "Vendor peaked at 30 concurrent calls, 10:00-11:00".
+  - It counts calls out to the carrier's trunks (from the INVITE to the end, ringing included, since that holds a channel) and calls in to the DIDs it provides. It shows them together and apart, next to the carrier's channel limits.
+  - A daily report lists every hour. Weekly and monthly reports list each day's peak and the hour it happened.
+  - Times are in the report's time zone. The AI analysis sees these figures too, so it can point out carriers running close to their limits.
 
 ## v2.9.0 (2026-12-09)
 
