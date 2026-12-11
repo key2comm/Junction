@@ -6,8 +6,10 @@ use App\Jobs\RunReport;
 use App\Mail\SummaryReportMail;
 use App\Models\Account;
 use App\Models\Cdr;
+use App\Models\CdrAttempt;
 use App\Models\ReportFile;
 use App\Models\ReportSchedule;
+use App\Models\Trunk;
 use App\Models\User;
 use App\Services\ReportRunner;
 use App\Services\SummaryReport;
@@ -87,6 +89,51 @@ class SummaryReportsTest extends TestCase
         // With billing off (Settings → Billing) there's no revenue section.
         Settings::put([Billing::ENABLED => false]);
         $this->assertArrayNotHasKey('billing', app(SummaryReport::class)->build(CarbonImmutable::parse('2026-11-09'), CarbonImmutable::parse('2026-11-10'), 'UTC', ['traffic', 'billing']));
+    }
+
+    public function test_carrier_peaks_count_calls_up_at_once_hour_by_hour(): void
+    {
+        $carrier = Account::factory()->vendor()->create(['name' => 'Vendor', 'code' => 'VEND']);
+        $trunk = Trunk::factory()->create(['account_id' => $carrier->id, 'max_channels' => 50, 'max_inbound' => 20]);
+        $customer = Account::factory()->create(['is_customer' => true]);
+        // Calls out: each attempt on the carrier's trunk, start to end (ringing included).
+        $out = function (string $start, string $end) use ($trunk, $customer) {
+            $cdr = Cdr::factory()->create(['customer_account_id' => $customer->id, 'direction' => 'carrier', 'started_at' => $start, 'ended_at' => $end]);
+            CdrAttempt::create(['cdr_id' => $cdr->id, 'attempt' => 1, 'trunk_id' => $trunk->id, 'started_at' => $start, 'ended_at' => $end]);
+        };
+        $out('2026-11-08 23:30:00', '2026-11-09 00:30:00'); // already up when the day starts
+        $out('2026-11-09 09:50:00', '2026-11-09 10:02:00');
+        $out('2026-11-09 10:05:00', '2026-11-09 10:20:00');
+        $out('2026-11-09 10:10:00', '2026-11-09 10:30:00');
+        $out('2026-11-09 10:15:00', '2026-11-09 10:25:00');
+        $out('2026-11-09 11:00:00', '2026-11-09 11:10:00');
+        $out('2026-11-09 11:10:00', '2026-11-09 11:20:00'); // starts as the one before ends: not at once
+        // A call in to one of the DIDs it provides.
+        Cdr::factory()->create(['customer_account_id' => $customer->id, 'vendor_account_id' => $carrier->id, 'direction' => 'pbx_in',
+            'started_at' => '2026-11-09 10:12:00', 'ended_at' => '2026-11-09 10:40:00']);
+
+        $day = app(SummaryReport::class)->build(CarbonImmutable::parse('2026-11-09'), CarbonImmutable::parse('2026-11-10'), 'UTC', ['carrier_peaks'])['carrier_peaks'];
+        $this->assertCount(1, $day);
+        $c = $day[0];
+        $this->assertSame(['Vendor (VEND)', 4, '10:00-11:00', 3, 1, 50, 20], [$c['carrier'], $c['peak'], $c['peak_at'], $c['peak_out'], $c['peak_in'], $c['limit_out'], $c['limit_in']]);
+        $this->assertCount(24, $c['by_hour']);
+        $this->assertSame(['hour' => '10:00-11:00', 'peak' => 4, 'out' => 3, 'in' => 1], $c['by_hour'][10]);
+        $this->assertSame([1, 0, 1, 1, 0], [$c['by_hour'][0]['peak'], $c['by_hour'][1]['peak'], $c['by_hour'][9]['peak'], $c['by_hour'][11]['peak'], $c['by_hour'][12]['peak']]);
+
+        // In the report's time zone: 10:00 UTC is 05:00 in Toronto.
+        $toronto = app(SummaryReport::class)->build(CarbonImmutable::parse('2026-11-09 05:00'), CarbonImmutable::parse('2026-11-10 05:00'), 'America/Toronto', ['carrier_peaks'])['carrier_peaks'];
+        $this->assertSame('05:00-06:00', $toronto[0]['peak_at']);
+
+        // A week: each day's peak and when it was.
+        $week = app(SummaryReport::class)->build(CarbonImmutable::parse('2026-11-09'), CarbonImmutable::parse('2026-11-16'), 'UTC', ['carrier_peaks'])['carrier_peaks'][0];
+        $this->assertSame('2026-11-09 10:00-11:00', $week['peak_at']);
+        $this->assertSame(['day' => '2026-11-09', 'peak' => 4, 'hour' => '10:00-11:00', 'out' => 3, 'in' => 1], $week['by_day'][0]);
+        $this->assertCount(7, $week['by_day']);
+
+        // In the report.
+        $html = view('reports.summary', ['schedule' => new ReportSchedule(['name' => 'Daily']), 'data' => ['carrier_peaks' => $day],
+            'sections' => SummaryReport::SECTIONS, 'periodLabel' => '9 November 2026', 'timezone' => 'UTC', 'host' => 'test', 'analysis' => null, 'aiNote' => null, 'aiLabel' => null])->render();
+        $this->assertStringContainsString('peaked at <strong>4</strong> concurrent calls, 10:00-11:00', $html);
     }
 
     public function test_a_summary_is_made_with_an_ai_analysis_and_emailed(): void

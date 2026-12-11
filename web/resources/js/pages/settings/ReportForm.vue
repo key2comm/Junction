@@ -70,6 +70,7 @@ const sectionHints: Record<string, string> = {
     top_carriers: 'By minutes carried',
     top_destinations: 'Where calls went, by minutes',
     busiest_hours: 'Calls in each hour of the day, and the peak',
+    carrier_peaks: 'The most calls each carrier had up at once (in and out), hour by hour, against its limits',
     failures: "Why calls weren't answered, and carriers answering with errors",
     abuse: 'Calls from unknown IPs (scanners), refused calls, mostly-short calls, sudden spikes',
     quality: 'Carriers with the lowest answer rates and slowest connects',

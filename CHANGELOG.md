@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Reports: Carrier peak concurrent calls.** A new section for summary reports (Settings → Reports; tick it on an existing report to add it). For each carrier it shows the most calls you had up with it at once, and when. For example: "Vendor peaked at 30 concurrent calls, 10:00-11:00".
+  - It counts calls out to the carrier's trunks (from the INVITE to the end, ringing included, since that holds a channel) and calls in to the DIDs it provides. It shows them together and apart, next to the carrier's channel limits.
+  - A daily report lists every hour. Weekly and monthly reports list each day's peak and the hour it happened.
+  - Times are in the report's time zone. The AI analysis sees these figures too, so it can point out carriers running close to their limits.
+
 ## v2.9.0 (2026-12-09)
 
 ### Added

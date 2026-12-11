@@ -22,6 +22,7 @@ final class SummaryReport
         'top_carriers' => 'Top 5 carriers',
         'top_destinations' => 'Top 5 destinations',
         'busiest_hours' => 'Calls by hour',
+        'carrier_peaks' => 'Carrier peak concurrent calls',
         'failures' => 'Errors and failed calls',
         'abuse' => 'Possible abuse and fraud',
         'quality' => 'Carrier quality',
@@ -46,6 +47,7 @@ final class SummaryReport
                 'top_carriers' => $this->topCarriers($from, $to),
                 'top_destinations' => $this->topDestinations($from, $to),
                 'busiest_hours' => $this->hours($from, $to, $timezone),
+                'carrier_peaks' => $this->carrierPeaks($from, $to, $timezone),
                 'failures' => $this->failures($from, $to),
                 'abuse' => $this->abuse($from, $to),
                 'quality' => $this->quality($from, $to),
@@ -141,6 +143,95 @@ final class SummaryReport
         $peak = array_keys($byHour, max($byHour))[0] ?? 0;
 
         return ['by_hour' => $byHour, 'busiest_hour' => sprintf('%02d:00-%02d:00', $peak, ($peak + 1) % 24), 'busiest_hour_calls' => $byHour[$peak]['calls']];
+    }
+
+    /**
+     * The most calls each carrier had up at once, per hour of the period (in
+     * the report's time zone): calls out (each attempt on its trunks, from the
+     * INVITE to the end, ringing included: it holds a channel) and calls in
+     * (to our DIDs it provides), together and apart. A sweep over the calls'
+     * starts and ends; each hour also starts with the calls already up.
+     *
+     * @return list<array<string, mixed>> carriers by peak, busiest first
+     */
+    private function carrierPeaks(CarbonImmutable $from, CarbonImmutable $to, string $timezone): array
+    {
+        // Calls up when the period starts began before it (calls last at most a few hours).
+        $since = $from->subDay();
+        $rows = DB::select(<<<'SQL'
+            WITH legs AS (
+                SELECT t.account_id AS carrier, 'out' AS dir, x.started_at AS s, greatest(coalesce(x.ended_at, x.started_at), x.started_at) AS e
+                FROM cdr_attempts x JOIN trunks t ON t.id = x.trunk_id
+                WHERE x.cdr_started_at >= :since AND x.cdr_started_at < :to
+                UNION ALL
+                SELECT c.vendor_account_id, 'in', c.started_at, greatest(coalesce(c.ended_at, c.started_at), c.started_at)
+                FROM cdrs c
+                WHERE c.direction = 'pbx_in' AND c.vendor_account_id IS NOT NULL AND c.started_at >= :since2 AND c.started_at < :to2
+            ),
+            inside AS (SELECT * FROM legs WHERE s < :to3 AND e > :from),
+            hours AS (
+                SELECT h AT TIME ZONE :tz AS h
+                FROM generate_series(:from2::timestamptz AT TIME ZONE :tz2, (:to4::timestamptz AT TIME ZONE :tz3) - interval '1 hour', interval '1 hour') h
+            ),
+            -- +1 at a start, -1 at an end, 0 at each hour's start; ends sort before starts at the same moment.
+            events AS (
+                SELECT carrier, dir, greatest(s, :from3::timestamptz) AS t, 1 AS d FROM inside
+                UNION ALL SELECT carrier, dir, e, -1 FROM inside WHERE e < :to5
+                UNION ALL SELECT c.carrier, x.dir, h.h, 0
+                    FROM (SELECT DISTINCT carrier FROM inside) c CROSS JOIN (VALUES ('in'), ('out')) x(dir) CROSS JOIN hours h
+            ),
+            running AS (
+                SELECT carrier, dir, t,
+                       sum(d) OVER (PARTITION BY carrier ORDER BY t, d) AS total,
+                       sum(d) OVER (PARTITION BY carrier, dir ORDER BY t, d) AS one
+                FROM events
+            )
+            SELECT carrier, date_trunc('hour', t AT TIME ZONE :tz4) AS hour, max(total) AS peak,
+                   coalesce(max(one) FILTER (WHERE dir = 'out'), 0) AS peak_out, coalesce(max(one) FILTER (WHERE dir = 'in'), 0) AS peak_in
+            FROM running GROUP BY 1, 2 ORDER BY 1, 2
+            SQL, ['since' => $since, 'to' => $to, 'since2' => $since, 'to2' => $to, 'to3' => $to, 'from' => $from,
+            'from2' => $from, 'tz' => $timezone, 'tz2' => $timezone, 'to4' => $to, 'tz3' => $timezone,
+            'from3' => $from, 'to5' => $to, 'tz4' => $timezone]);
+        if (! $rows) {
+            return [];
+        }
+
+        $carriers = DB::table('accounts')->whereIn('id', array_unique(array_column($rows, 'carrier')))->get(['id', 'name', 'code'])->keyBy('id');
+        // Their limits: calls out over all their trunks (none if a trunk has none), calls in on the trunk their DIDs count against.
+        $limits = collect(DB::select(<<<'SQL'
+            SELECT account_id, CASE WHEN count(*) = count(max_channels) THEN sum(max_channels) END AS out,
+                   (array_agg(max_inbound ORDER BY id))[1] AS in
+            FROM trunks GROUP BY account_id
+            SQL))->keyBy('account_id');
+        $oneDay = $from->diffInHours($to) <= 25;
+        $span = fn (string $hour) => CarbonImmutable::parse($hour)->format('H:00').'-'.CarbonImmutable::parse($hour)->addHour()->format('H:00');
+
+        $out = [];
+        foreach (collect($rows)->groupBy('carrier') as $id => $hours) {
+            $hours = $hours->map(fn ($r) => ['hour' => $r->hour, 'peak' => (int) $r->peak, 'out' => (int) $r->peak_out, 'in' => (int) $r->peak_in]);
+            $top = $hours->sortByDesc('peak')->first(); // the earliest hour of the highest peak
+            $a = $carriers[$id] ?? null;
+            $out[] = [
+                'carrier' => $a ? "{$a->name} ({$a->code})" : "Carrier #{$id}",
+                'peak' => $top['peak'],
+                'peak_at' => ($oneDay ? '' : CarbonImmutable::parse($top['hour'])->format('Y-m-d').' ').$span($top['hour']),
+                'peak_out' => $hours->max('out'),
+                'peak_in' => $hours->max('in'),
+                'limit_out' => isset($limits[$id]->out) ? (int) $limits[$id]->out : null,
+                'limit_in' => isset($limits[$id]->in) ? (int) $limits[$id]->in : null,
+                // A day: every hour. Longer: each day's peak and when it was.
+                ...$oneDay
+                    ? ['by_hour' => $hours->map(fn ($h) => ['hour' => $span($h['hour']), 'peak' => $h['peak'], 'out' => $h['out'], 'in' => $h['in']])->values()->all()]
+                    : ['by_day' => $hours->groupBy(fn ($h) => substr($h['hour'], 0, 10))->map(function ($day, $date) use ($span) {
+                        $top = $day->sortByDesc('peak')->first();
+
+                        return ['day' => $date, 'peak' => $top['peak'], 'hour' => $span($top['hour']), 'out' => $day->max('out'), 'in' => $day->max('in')];
+                    })->values()->all()],
+            ];
+        }
+        usort($out, fn ($a, $b) => $b['peak'] <=> $a['peak'] ?: strcmp($a['carrier'], $b['carrier']));
+
+        return $out;
     }
 
     private function failures(CarbonImmutable $from, CarbonImmutable $to): array
