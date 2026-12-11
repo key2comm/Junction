@@ -121,7 +121,8 @@ class EdgeLimitsTest extends TestCase
         $sell = RateDeck::factory()->create(['kind' => 'tariff']);
         Rate::factory()->create(['rate_deck_id' => $sell->id, 'prefix' => '44', 'rate' => '0.010']);
         $plan = RoutingPlan::factory()->create(['mode' => 'lcr', 'max_attempts' => 2]);
-        $customer = Account::factory()->create(['is_customer' => true, 'sell_rate_deck_id' => $sell->id, 'routing_plan_id' => $plan->id]);
+        $customer = Account::factory()->create(['is_customer' => true, 'sell_rate_deck_id' => $sell->id, 'routing_plan_id' => $plan->id,
+            'billing_type' => 'postpaid', 'credit_limit' => 1000]);
         $carrier = function (string $rate, string $prefix, array $set = []) use ($plan): Trunk {
             $deck = RateDeck::factory()->create(['kind' => 'carrier']);
             Rate::factory()->create(['rate_deck_id' => $deck->id, 'prefix' => '44', 'rate' => $rate]);
@@ -137,8 +138,8 @@ class EdgeLimitsTest extends TestCase
         $carrier('0.001', '33');                                 // not for this number
 
         // The usual route offers only the profitable carrier...
-        $this->assertSame([$full->id], array_values(array_unique(array_map(fn ($r) => $r->trunk_id,
-            DB::select("SELECT * FROM softswitch_route(?, '442079460000') WHERE status = 'ok'", [$customer->id])))));
+        $usual = DB::select("SELECT * FROM softswitch_route(?, '442079460000')", [$customer->id]);
+        $this->assertSame(['ok', [$full->id]], [$usual[0]->status.($usual[0]->reason ? " {$usual[0]->reason}" : ''), array_values(array_unique(array_column($usual, 'trunk_id')))]);
 
         // ...overflow offers the others, at a loss, cheapest first, numbers formatted as usual.
         $rows = DB::select('SELECT * FROM softswitch_overflow_route(?, ?, ?::bigint[])', [$customer->id, '442079460000', '{'.$full->id.'}']);
