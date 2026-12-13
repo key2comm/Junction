@@ -80,7 +80,7 @@ class BackupTest extends TestCase
         foreach ([AdminRole::Admin, AdminRole::Operations, AdminRole::Billing, AdminRole::ReadOnly] as $role) {
             $user = User::factory()->create(['role' => $role->value]);
             $this->actingAs($user)->get(route('backups.edit'))->assertRedirect(route('dashboard'));
-            $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->post(route('backups.run'))->assertRedirect(route('dashboard'));
+            $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->from(route('dashboard'))->post(route('backups.run'))->assertRedirect(route('dashboard'));
         }
         $this->actingAs($this->owner)->get(route('backups.edit'))->assertOk();
     }

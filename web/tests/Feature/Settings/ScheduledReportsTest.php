@@ -56,7 +56,7 @@ class ScheduledReportsTest extends TestCase
 
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['frequency' => 'hourly']))->assertSessionHasErrors('frequency');
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['email_to' => 'noc@example.com, nope']))->assertSessionHasErrors('email_to');
-        $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com', 'sftp_port' => 22, 'sftp_username' => 'cdr']))
+        $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com', 'sftp_port' => 22, 'sftp_username' => 'cdr', 'sftp_fingerprint' => 'aa:bb:cc:dd']))
             ->assertSessionHasErrors('sftp_password');
         // The SFTP server must be identified by its host key.
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com', 'sftp_port' => 22,
