@@ -39,7 +39,7 @@ const allTabs: { title: string; href: ReturnType<typeof firewall>; icon: typeof 
     { title: 'Email (SMTP)', href: editEmail(), icon: Mail, area: 'settings' },
     { title: 'Alert channels', href: alertChannels(), icon: BellRing, area: 'settings' },
     { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
-    { title: 'Backups', href: editBackups(), icon: DatabaseBackup, area: 'settings' },
+    { title: 'Backups', href: editBackups(), icon: DatabaseBackup, area: 'backups' },
     { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
     { title: 'Logs', href: logs(), icon: ScrollText, area: 'settings' },
     { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },

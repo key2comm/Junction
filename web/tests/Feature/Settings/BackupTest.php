@@ -74,11 +74,22 @@ class BackupTest extends TestCase
         $this->save(['password' => 'short'])->assertSessionHasErrors('password');
     }
 
-    public function test_only_owners_and_admins_manage_backups(): void
+    public function test_only_owners_manage_backups(): void
     {
-        $ops = User::factory()->create(['role' => AdminRole::Operations->value]);
-        $this->actingAs($ops)->get(route('backups.edit'))->assertRedirect(route('dashboard'));
-        $this->actingAs(User::factory()->create(['role' => AdminRole::Admin->value]))->get(route('backups.edit'))->assertOk();
+        // A backup holds the app key and the whole database, so even admins are refused.
+        foreach ([AdminRole::Admin, AdminRole::Operations, AdminRole::Billing, AdminRole::ReadOnly] as $role) {
+            $user = User::factory()->create(['role' => $role->value]);
+            $this->actingAs($user)->get(route('backups.edit'))->assertRedirect(route('dashboard'));
+            $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->post(route('backups.run'))->assertRedirect(route('dashboard'));
+        }
+        $this->actingAs($this->owner)->get(route('backups.edit'))->assertOk();
+    }
+
+    public function test_sftp_needs_the_servers_host_key_fingerprint(): void
+    {
+        $sftp = ['sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com', 'sftp_port' => 22, 'sftp_username' => 'backup', 'sftp_password' => 'x', 'unencrypted_ok' => '1'];
+        $this->save($sftp)->assertSessionHasErrors('sftp_fingerprint');
+        $this->save($sftp + ['sftp_fingerprint' => 'aa:bb:cc:dd'])->assertSessionHasNoErrors();
     }
 
     public function test_a_backup_is_due_after_the_daily_time_or_run_now(): void

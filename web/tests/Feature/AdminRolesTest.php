@@ -66,6 +66,20 @@ class AdminRolesTest extends TestCase
         $this->assertDatabaseMissing('routing_plans', ['name' => 'Nope']);
     }
 
+    public function test_only_owners_and_admins_change_carrier_sip_trunks(): void
+    {
+        $carrier = Account::factory()->vendor()->create();
+        $payload = ['label' => 'Primary', 'host' => 'sip.vendor.example', 'port' => 5060, 'transport' => 'udp', 'priority' => 1, 'weight' => 100, 'enabled' => '1', 'checkboxes' => '1'];
+
+        foreach ([AdminRole::Operations, AdminRole::Billing, AdminRole::ReadOnly] as $role) {
+            $user = $this->admin($role);
+            $this->actingAs($user)->post(route('accounts.sip-trunks.store', $carrier), $payload)->assertRedirect();
+            $this->assertDatabaseCount('gateways', 0);
+        }
+        $this->actingAs($this->admin(AdminRole::Admin))->post(route('accounts.sip-trunks.store', $carrier), $payload);
+        $this->assertDatabaseCount('gateways', 1);
+    }
+
     public function test_read_only_cannot_change_anything(): void
     {
         $viewer = $this->admin(AdminRole::ReadOnly);
