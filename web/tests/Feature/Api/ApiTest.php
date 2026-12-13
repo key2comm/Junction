@@ -13,6 +13,7 @@ use App\Models\RateDeck;
 use App\Models\RoutingPlan;
 use App\Models\Trunk;
 use App\Models\User;
+use App\Support\AdminRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -127,7 +128,7 @@ class ApiTest extends TestCase
     private function expectsNoInvalidAbilities(): void
     {
         try {
-            ApiToken::issue('bad', ['routing:write'], account: Account::factory()->create());
+            ApiToken::issue('bad', ['routing:write'], $this->admin, Account::factory()->create());
             $this->fail('Customer tokens must not get admin abilities.');
         } catch (InvalidArgumentException) {
             // expected
@@ -262,4 +263,60 @@ class ApiTest extends TestCase
         $this->assertNotNull($token->fresh()->revoked_at);
         $this->assertFalse($token->fresh()->usable());
     }
+
+    public function test_a_token_stops_working_when_its_creator_is_demoted_or_removed(): void
+    {
+        $plain = $this->token(['accounts:read', 'accounts:write', 'cdrs:read']);
+        $this->api($plain)->getJson('/api/v1/accounts')->assertOk();
+
+        // Demoted to read-only: reading still works, writing doesn't.
+        $this->admin->update(['role' => AdminRole::ReadOnly]);
+        $this->api($plain)->getJson('/api/v1/accounts')->assertOk();
+        $this->api($plain)->postJson('/api/v1/accounts', ['code' => 'NEW', 'name' => 'New', 'type' => 'customer'])->assertForbidden();
+
+        // Billing and operations both still see call records.
+        $this->admin->update(['role' => AdminRole::Billing]);
+        $this->api($plain)->getJson('/api/v1/cdrs')->assertOk();
+
+        // Removed: the token is refused outright.
+        $this->admin->delete();
+        $this->api($plain)->getJson('/api/v1/me')->assertUnauthorized();
+        $this->api($plain)->getJson('/api/v1/accounts')->assertUnauthorized();
+    }
+
+    public function test_customer_tokens_an_admin_made_stop_when_the_admin_is_demoted(): void
+    {
+        $mine = Account::factory()->create();
+        $plain = $this->token(ApiToken::CUSTOMER_ABILITIES, $mine);
+        $this->api($plain)->getJson('/api/v1/cdrs')->assertOk();
+
+        $this->admin->update(['role' => AdminRole::Operations]);
+        $this->api($plain)->getJson('/api/v1/invoices')->assertForbidden(); // operations has no billing access
+    }
+
+    public function test_ledger_and_ip_writes_need_the_creator_to_hold_billing_and_routing(): void
+    {
+        $account = Account::factory()->create();
+        $plain = $this->token(['accounts:read', 'accounts:write']);
+        $this->admin->update(['role' => AdminRole::Operations]); // accounts and routing, no billing
+
+        $this->api($plain)->postJson("/api/v1/accounts/{$account->id}/ledger", ['type' => 'payment', 'amount' => 5, 'description' => 'x'])->assertForbidden();
+        $this->api($plain)->getJson("/api/v1/accounts/{$account->id}/ledger")->assertForbidden();
+
+        $this->admin->update(['role' => AdminRole::Billing]); // billing yes, routing read-only
+        $this->api($plain)->postJson("/api/v1/accounts/{$account->id}/ips", ['ip' => '192.0.2.10'])->assertForbidden();
+    }
+
+    public function test_only_owners_and_admins_change_gateways_through_the_api(): void
+    {
+        $plain = $this->token(['routing:write']);
+        $trunk = Trunk::factory()->create();
+
+        $this->admin->update(['role' => AdminRole::Operations]);
+        $this->api($plain)->postJson("/api/v1/trunks/{$trunk->id}/gateways", ['host' => '192.0.2.20'])->assertForbidden();
+
+        $this->admin->update(['role' => AdminRole::Admin]);
+        $this->api($plain)->postJson("/api/v1/trunks/{$trunk->id}/gateways", ['host' => '192.0.2.20'])->assertCreated();
+    }
 }
+
