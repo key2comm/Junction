@@ -258,7 +258,7 @@ const tz = s?.timezone ?? (props.timezones.includes(timeZone.value) ? timeZone.v
                 </div>
                 <div class="ss-grid gap-1">
                     <Label for="sftp_fingerprint">Host key fingerprint</Label>
-                    <Input id="sftp_fingerprint" name="sftp_fingerprint" :default-value="s?.sftp_fingerprint ?? ''" placeholder="Optional: refuse any other server" class="font-monospace" />
+                    <Input id="sftp_fingerprint" name="sftp_fingerprint" :default-value="s?.sftp_fingerprint ?? ''" placeholder="Required: refuses any other server" class="font-monospace" />
                     <InputError :message="errors.sftp_fingerprint" />
                 </div>
                 <p class="small text-secondary mb-0 ss-span-sm-2">Use Run now on the list to try it: any SFTP or email problem is shown next to the report.</p>

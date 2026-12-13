@@ -308,6 +308,12 @@ class BackupRunner
 
     public static function sftp(array $s): Filesystem
     {
+        // Never send the login or the backup to a server we can't identify.
+        $fingerprint = trim((string) ($s['sftp_fingerprint'] ?? ''));
+        if ($fingerprint === '') {
+            throw new \RuntimeException("the SFTP server's host key fingerprint is not set (Settings → Backups). Not connecting to a server that can't be identified.");
+        }
+
         return new Filesystem(new SftpAdapter(new SftpConnectionProvider(
             host: (string) $s['sftp_host'],
             username: (string) $s['sftp_username'],
@@ -316,7 +322,7 @@ class BackupRunner
             port: (int) ($s['sftp_port'] ?: 22),
             timeout: 30,
             maxTries: 2,
-            hostFingerprint: $s['sftp_fingerprint'] ?: null,
+            hostFingerprint: $fingerprint,
         ), rtrim((string) ($s['sftp_path'] ?: '.'), '/') ?: '/'));
     }
 

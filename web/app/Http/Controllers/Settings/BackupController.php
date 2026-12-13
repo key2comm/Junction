@@ -123,7 +123,7 @@ class BackupController extends Controller
             'sftp_password' => ['nullable', 'string', 'max:255'],
             'sftp_private_key' => ['nullable', 'string', 'max:20000'],
             'sftp_path' => ['nullable', 'string', 'max:255', 'not_regex:/\.\./'],
-            'sftp_fingerprint' => ['nullable', 'string', 'max:128'],
+            'sftp_fingerprint' => [$sftp ? 'required' : 'nullable', 'string', 'max:128'],
             'sftp_keep_days' => ['required', 'integer', 'between:0,3650'],
             's3_enabled' => ['boolean'],
             's3_provider' => ['required', Rule::in(array_keys(BackupSettings::PROVIDERS))],
@@ -137,6 +137,7 @@ class BackupController extends Controller
             's3_keep_days' => ['required', 'integer', 'between:0,3650'],
         ], [
             'sftp_host.regex' => 'Enter a host name or IP address.',
+            'sftp_fingerprint.required' => "Enter the SFTP server's host key fingerprint so the server can be identified.",
             'sftp_path.not_regex' => 'Use a plain directory path (no "..").',
             's3_path.not_regex' => 'Use a plain folder name (no "..").',
             's3_endpoint.regex' => 'Enter the endpoint, e.g. https://ACCOUNT-ID.r2.cloudflarestorage.com',

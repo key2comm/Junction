@@ -177,6 +177,12 @@ class ReportRunner
 
     private static function connection(ReportSchedule $s): SftpConnectionProvider
     {
+        // Never send the login or the report to a server we can't identify.
+        $fingerprint = trim((string) $s->sftp_fingerprint);
+        if ($fingerprint === '') {
+            throw new \RuntimeException("the SFTP server's host key fingerprint is not set. Not connecting to a server that can't be identified.");
+        }
+
         return new SftpConnectionProvider(
             host: (string) $s->sftp_host,
             username: (string) $s->sftp_username,
@@ -185,7 +191,7 @@ class ReportRunner
             port: $s->sftp_port ?: 22,
             timeout: 15,
             maxTries: 2,
-            hostFingerprint: $s->sftp_fingerprint ?: null,
+            hostFingerprint: $fingerprint,
         );
     }
 

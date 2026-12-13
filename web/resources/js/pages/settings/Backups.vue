@@ -243,7 +243,7 @@ const runNow = () => router.post(run.url(), {}, { preserveScroll: true });
                     </div>
                     <div class="ss-grid gap-1">
                         <Label for="sftp_fingerprint">Host key fingerprint</Label>
-                        <Input id="sftp_fingerprint" name="sftp_fingerprint" :default-value="s.sftp_fingerprint ?? ''" placeholder="Optional: refuse any other server" class="font-monospace" />
+                        <Input id="sftp_fingerprint" name="sftp_fingerprint" :default-value="s.sftp_fingerprint ?? ''" placeholder="Required: refuses any other server" class="font-monospace" />
                         <InputError :message="errors.sftp_fingerprint" />
                     </div>
                     <div class="ss-grid gap-1">

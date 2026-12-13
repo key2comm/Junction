@@ -58,8 +58,11 @@ class ScheduledReportsTest extends TestCase
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['email_to' => 'noc@example.com, nope']))->assertSessionHasErrors('email_to');
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com', 'sftp_port' => 22, 'sftp_username' => 'cdr']))
             ->assertSessionHasErrors('sftp_password');
+        // The SFTP server must be identified by its host key.
+        $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com', 'sftp_port' => 22,
+            'sftp_username' => 'cdr', 'sftp_password' => 's3cret']))->assertSessionHasErrors('sftp_fingerprint');
         $this->actingAs($this->admin)->post(route('reports.store'), $this->form(['email_to' => 'noc@example.com; billing@example.com', 'sftp_enabled' => '1',
-            'sftp_host' => 'sftp.example.com', 'sftp_port' => 2222, 'sftp_username' => 'cdr', 'sftp_password' => 's3cret', 'sftp_path' => '/in',
+            'sftp_host' => 'sftp.example.com', 'sftp_port' => 2222, 'sftp_username' => 'cdr', 'sftp_password' => 's3cret', 'sftp_path' => '/in', 'sftp_fingerprint' => 'aa:bb:cc:dd',
             'filters' => ['direction' => 'outgoing', 'customer' => '']]))->assertSessionHasNoErrors()->assertRedirect(route('reports.index'));
 
         $s = ReportSchedule::query()->sole();
@@ -71,7 +74,7 @@ class ScheduledReportsTest extends TestCase
 
         // A blank password keeps the saved one.
         $this->actingAs($this->admin)->put(route('reports.update', $s), $this->form(['name' => 'Renamed', 'sftp_enabled' => '1', 'sftp_host' => 'sftp.example.com',
-            'sftp_port' => 22, 'sftp_username' => 'cdr', 'sftp_password' => '']))->assertSessionHasNoErrors();
+            'sftp_port' => 22, 'sftp_username' => 'cdr', 'sftp_password' => '', 'sftp_fingerprint' => 'aa:bb:cc:dd']))->assertSessionHasNoErrors();
         $this->assertSame(['Renamed', 's3cret'], [$s->fresh()->name, $s->fresh()->sftp_password]);
     }
 
