@@ -266,6 +266,18 @@ class SystemHealthTest extends TestCase
         $this->assertLessThanOrEqual(255, mb_strlen($title));
     }
 
+    public function test_a_paused_sip_capture_raises_an_alert_and_clears_when_it_resumes(): void
+    {
+        $this->readings();
+        Cache::put('captures.status', ['raw_files' => 3, 'raw_bytes' => 100, 'latest' => null, 'paused' => true, 'checked_at' => now()->toIso8601String()], now()->addHour());
+        app(AlertEngine::class)->run();
+        $this->assertTrue(Alert::query()->where('type', 'capture_paused')->whereNull('resolved_at')->exists());
+
+        Cache::put('captures.status', ['raw_files' => 3, 'raw_bytes' => 100, 'latest' => null, 'paused' => false, 'checked_at' => now()->toIso8601String()], now()->addHour());
+        app(AlertEngine::class)->run();
+        $this->assertFalse(Alert::query()->where('type', 'capture_paused')->whereNull('resolved_at')->exists());
+    }
+
     public function test_disk_and_certificate_thresholds_come_from_the_rules(): void
     {
         $this->readings();
@@ -309,7 +321,7 @@ class SystemHealthTest extends TestCase
     public function test_metrics_for_prometheus_need_the_metrics_ability(): void
     {
         $this->readings();
-        [, $plain] = ApiToken::issue('grafana', ['metrics:read']);
+        [, $plain] = ApiToken::issue('grafana', ['metrics:read'], User::factory()->create());
         $body = $this->withHeaders(['Authorization' => "Bearer {$plain}"])->get('/api/v1/metrics')
             ->assertOk()->assertHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')->getContent();
         foreach (['junction_active_calls 0', 'junction_freeswitch_up 1', 'junction_freeswitch_sessions 8', 'junction_freeswitch_sessions_total 1234',
@@ -319,7 +331,7 @@ class SystemHealthTest extends TestCase
         // Each metric's lines together, declared once.
         $this->assertSame(1, substr_count($body, '# TYPE junction_open_alerts gauge'));
 
-        [, $other] = ApiToken::issue('other', ['alerts:read']);
+        [, $other] = ApiToken::issue('other', ['alerts:read'], User::factory()->create());
         $this->withHeaders(['Authorization' => "Bearer {$other}"])->get('/api/v1/metrics')->assertForbidden();
         $this->flushHeaders()->get('/api/v1/metrics')->assertUnauthorized();
     }
@@ -344,7 +356,7 @@ class SystemHealthTest extends TestCase
         $c->attemptLog()->create(['attempt' => 1, 'trunk_id' => $trunk->id, 'started_at' => now()->subMinutes(40), 'answered_at' => now()->subMinutes(40), 'sip_code' => 200]);
         $call(['started_at' => now()->subHours(2), 'ended_at' => now()->subHour()])->attemptLog()->create(['attempt' => 1, 'trunk_id' => $trunk->id, 'started_at' => now()->subHours(2), 'sip_code' => 503]);
 
-        [, $plain] = ApiToken::issue('grafana', ['metrics:read']);
+        [, $plain] = ApiToken::issue('grafana', ['metrics:read'], User::factory()->create());
         $body = $this->withHeaders(['Authorization' => "Bearer {$plain}"])->get('/api/v1/metrics')->assertOk()->getContent();
         $l = '{carrier="CARR",trunk="Main"}';
         foreach (["junction_carrier_attempts_15m{$l} 4", "junction_carrier_answered_15m{$l} 2", "junction_carrier_billed_seconds_15m{$l} 2400",

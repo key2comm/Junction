@@ -1,0 +1,17 @@
+# Rendered by install.sh to /etc/systemd/system/softswitch-capture-guard.service
+# Pauses the SIP capture when the disk is nearly full and resumes it when there is room again.
+[Unit]
+Description=Junction SIP capture disk guard
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/softswitch-capture-guard
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/softswitch/capture
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes

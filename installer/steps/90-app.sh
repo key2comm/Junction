@@ -240,12 +240,15 @@ if command -v semanage >/dev/null 2>&1; then
 	restorecon -R /var/lib/softswitch/capture
 fi
 
-for unit in softswitch-queue.service softswitch-queue-ai.service softswitch-scheduler.service softswitch-capture.service 	softswitch-ha.service softswitch-ha.timer softswitch-ha-promote.service softswitch-ha-promote.path; do
+render "$SS_ROOT/deploy/sbin/softswitch-capture-guard" /usr/local/sbin/softswitch-capture-guard 0755
+for unit in softswitch-queue.service softswitch-queue-ai.service softswitch-scheduler.service softswitch-capture.service softswitch-capture-guard.service softswitch-capture-guard.timer 	softswitch-ha.service softswitch-ha.timer softswitch-ha-promote.service softswitch-ha-promote.path; do
 	render "$SS_ROOT/deploy/systemd/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
 systemctl enable -q softswitch-queue softswitch-queue-ai softswitch-scheduler softswitch-capture
 systemctl restart softswitch-queue softswitch-queue-ai softswitch-scheduler php-fpm softswitch-capture
+# Pauses the capture when the disk is nearly full (and resumes it when there is room).
+systemctl enable -q --now softswitch-capture-guard.timer
 # High availability: the main server packs files for the backup every minute.
 if [ -n "$SS_HA_ROLE" ]; then
 	systemctl enable -q --now softswitch-ha.timer

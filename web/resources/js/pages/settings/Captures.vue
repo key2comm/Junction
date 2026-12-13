@@ -12,7 +12,7 @@ import { edit } from '@/routes/captures';
 
 const props = defineProps<{
     settings: { enabled: boolean; retention_days: number };
-    status: { raw_files: number; raw_bytes: number; latest: string | null; checked_at: string } | null;
+    status: { raw_files: number; raw_bytes: number; latest: string | null; paused?: boolean; checked_at: string } | null;
     rawHours: number;
 }>();
 
@@ -35,7 +35,7 @@ const mb = (b: number) => `${(b / 1048576).toFixed(1)} MB`;
                 title="Call captures (PCAP)"
                 description="The SIP signalling of every call (the customer's leg and the carrier or device legs) is saved as a PCAP, downloadable from Calls → Call records."
             />
-            <Badge v-if="status" :variant="running ? 'default' : 'destructive'">{{ running ? 'Capturing' : 'Not capturing' }}</Badge>
+            <Badge v-if="status" :variant="running && !status.paused ? 'default' : 'destructive'">{{ status.paused ? 'Paused: disk nearly full' : running ? 'Capturing' : 'Not capturing' }}</Badge>
         </div>
 
         <section class="card card-body ss-stack-3">

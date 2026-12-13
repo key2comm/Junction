@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Rendered by install.sh to /usr/local/sbin/softswitch-capture-guard
+#
+# Keeps the SIP capture (softswitch-capture, tcpdump) from filling the disk.
+# Run every minute by softswitch-capture-guard.timer: when the disk holding the
+# capture files is nearly full it stops the capture and leaves a marker file
+# (the app raises an alert from it); once space is back at 1.5x the floor it
+# starts the capture again. The floor is SS_CAPTURE_MIN_FREE_PCT in
+# /etc/softswitch/softswitch.conf (default 10: stop when under 10% is free).
+set -Eeuo pipefail
+
+CONF="${SS_CONF:-/etc/softswitch/softswitch.conf}"
+DIR="${SS_CAPTURE_DIR:-/var/lib/softswitch/capture}"   # the overrides are for the tests
+MARK="$DIR/.paused"
+UNIT=softswitch-capture.service
+
+min=10
+if [ -r "$CONF" ]; then
+	value="$(sed -n "s/^SS_CAPTURE_MIN_FREE_PCT=//p" "$CONF" | tail -1 | tr -d "'\"[:space:]")"
+	case "$value" in '' | *[!0-9]*) ;; *) min="$value" ;; esac
+fi
+[ "$min" -ge 1 ] && [ "$min" -le 50 ] || min=10
+resume=$(( (min * 3 + 1) / 2 ))
+
+[ -d "$DIR" ] || exit 0
+used="$(df --output=pcent "$DIR" | tail -1 | tr -dc '0-9')"
+free=$(( 100 - used ))
+
+if [ "$free" -lt "$min" ]; then
+	if systemctl is-active --quiet "$UNIT"; then
+		systemctl stop "$UNIT"
+		logger -t softswitch-capture-guard "disk ${free}% free (floor ${min}%): SIP capture paused"
+	fi
+	: > "$MARK"
+elif [ -e "$MARK" ] && [ "$free" -ge "$resume" ]; then
+	rm -f "$MARK"
+	systemctl start "$UNIT"
+	logger -t softswitch-capture-guard "disk ${free}% free: SIP capture resumed"
+fi

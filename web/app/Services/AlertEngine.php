@@ -58,6 +58,8 @@ class AlertEngine
             'help' => "A media node's FreeSWITCH has not answered for {minutes} minutes, or its carrier SIP profile is not running. (Only with media nodes.)"],
         'disk_space' => ['label' => 'Disk almost full', 'kind' => 'operational', 'severity' => 'critical',
             'help' => "The server's disk is {percent}% full or more."],
+        'capture_paused' => ['label' => 'SIP capture paused', 'kind' => 'operational', 'severity' => 'warning',
+            'help' => 'The SIP capture (per-call PCAPs) stopped itself because the disk is nearly full. It starts again once there is room.'],
         'queue_stuck' => ['label' => 'Background jobs stuck', 'kind' => 'operational', 'severity' => 'critical',
             'help' => 'A background job (certificates, firewall, imports, emails) has waited {minutes} minutes or more: the queue worker is not running or is stuck.'],
         'cdr_not_saved' => ['label' => 'Call records not saved', 'kind' => 'operational', 'severity' => 'critical',
@@ -71,7 +73,7 @@ class AlertEngine
     ];
 
     /** Server health rules: their findings come from SystemHealth::checks(). */
-    public const HEALTH_RULES = ['freeswitch_down', 'edge_down', 'node_down', 'disk_space', 'queue_stuck', 'cdr_not_saved', 'backup_missed', 'certificate_expiring', 'cdr_months_missing'];
+    public const HEALTH_RULES = ['freeswitch_down', 'edge_down', 'node_down', 'disk_space', 'capture_paused', 'queue_stuck', 'cdr_not_saved', 'backup_missed', 'certificate_expiring', 'cdr_months_missing'];
 
     /** @var list<array<string, mixed>>|null this run's health checks */
     private ?array $health = null;
