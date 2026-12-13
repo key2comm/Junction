@@ -38,6 +38,26 @@ class PasswordResetTest extends TestCase
         Notification::assertSentTo($user, ResetPassword::class);
     }
 
+    public function test_reset_link_is_built_from_app_url_not_the_host_header()
+    {
+        Notification::fake();
+        config(['app.url' => 'https://switch.example.test']);
+
+        $user = User::factory()->create();
+
+        // A forged Host header on the public forgot-password form.
+        $this->post('https://attacker.example'.route('password.email', [], false), ['email' => $user->email]);
+
+        Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
+            $url = $notification->toMail($user)->actionUrl;
+
+            $this->assertStringStartsWith('https://switch.example.test/reset-password/'.$notification->token, $url);
+            $this->assertStringNotContainsString('attacker.example', $url);
+
+            return true;
+        });
+    }
+
     public function test_reset_password_screen_can_be_rendered()
     {
         Notification::fake();
