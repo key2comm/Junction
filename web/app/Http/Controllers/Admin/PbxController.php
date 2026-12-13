@@ -8,6 +8,8 @@ use App\Models\PbxDid;
 use App\Models\PbxExtension;
 use App\Models\PbxIvr;
 use App\Services\Pbx;
+use App\Support\AdminAreas;
+use App\Support\AdminRole;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -41,16 +43,17 @@ class PbxController extends Controller
         ]);
     }
 
-    public function show(Account $account): Response
+    public function show(Request $request, Account $account): Response
     {
         $this->ensureCustomer($account);
+        $reveal = self::canManage($request);
 
         return Inertia::render('pbx/Show', [
             'account' => [...$account->only(['id', 'name', 'code']), 'status' => $account->status->value],
             'extensions' => $account->pbxExtensions()->orderBy('extension')->get()->map(fn (PbxExtension $e) => [
                 ...$e->only(['id', 'extension', 'name', 'sip_username', 'caller_id_number', 'outbound_enabled', 'voicemail_enabled', 'ring_seconds', 'enabled']),
-                'sip_password' => $e->sip_password,
-                'voicemail_pin' => $e->voicemail_pin,
+                'sip_password' => $reveal ? $e->sip_password : null,
+                'voicemail_pin' => $reveal ? $e->voicemail_pin : null,
             ]),
             'ivrs' => $account->pbxIvrs()->orderBy('extension')->get()->map(fn (PbxIvr $i) => [
                 ...$i->only(['id', 'extension', 'name', 'timeout_seconds']),
@@ -87,13 +90,13 @@ class PbxController extends Controller
         return to_route('accounts.pbx.show', $account);
     }
 
-    public function editExtension(Account $account, PbxExtension $pbxExtension): Response
+    public function editExtension(Request $request, Account $account, PbxExtension $pbxExtension): Response
     {
         return Inertia::render('pbx/ExtensionEdit', [
             'account' => $account->only(['id', 'name', 'code']),
             'extension' => [
                 ...$pbxExtension->only(['id', 'extension', 'name', 'sip_username', 'caller_id_number', 'outbound_enabled', 'voicemail_enabled', 'ring_seconds', 'enabled']),
-                'voicemail_pin' => $pbxExtension->voicemail_pin,
+                'voicemail_pin' => self::canManage($request) ? $pbxExtension->voicemail_pin : null,
             ],
         ]);
     }
@@ -300,6 +303,9 @@ class PbxController extends Controller
 
     public function phone(Request $request, Account $account): Response
     {
+        // The page hands the extension's SIP login to the browser, which then registers and places calls with it.
+        abort_unless(self::canManage($request), 403, "Your access level can see the PBX but can't use its web phone: it signs in with the extension's own credentials.");
+
         return Inertia::render('pbx/Phone', self::phoneProps($account, $request->integer('extension') ?: null, admin: true));
     }
 
@@ -336,6 +342,15 @@ class PbxController extends Controller
             // Phones register to any name of the switch; FreeSWITCH's SIP domain is its IP.
             'domain' => (string) (config('softswitch.public_ip') ?: $host),
         ];
+    }
+
+    /**
+     * May this admin see extension secrets (SIP passwords, voicemail PINs)? Only levels that can change the PBX:
+     * routing is readable by the Billing and Read-only levels, who must not get working customer credentials.
+     */
+    private static function canManage(Request $request): bool
+    {
+        return $request->user()?->adminAccess(AdminAreas::ROUTING) === AdminRole::WRITE;
     }
 
     private function ensureCustomer(Account $account): void

@@ -10,6 +10,7 @@ use App\Models\PbxIvr;
 use App\Models\User;
 use App\Services\Freeswitch\EventSocket;
 use App\Services\Freeswitch\PbxSync;
+use App\Support\AdminRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +78,37 @@ class PbxTest extends TestCase
         // Vendors have no PBX.
         $vendor = Account::factory()->vendor()->create(['is_customer' => false]);
         $this->get(route('accounts.pbx.show', $vendor))->assertNotFound();
+    }
+
+    public function test_extension_secrets_and_the_web_phone_need_access_that_can_change_the_pbx(): void
+    {
+        $ext = $this->extension();
+
+        // Billing and Read-only can see the PBX (routing is readable) but get no working credentials.
+        foreach ([AdminRole::Billing, AdminRole::ReadOnly] as $role) {
+            $viewer = User::factory()->create(['role' => $role->value]);
+
+            $show = $this->actingAs($viewer)->get(route('accounts.pbx.show', $this->customer));
+            $show->assertOk()->assertInertia(fn (Assert $p) => $p
+                ->has('extensions', 1)->where('extensions.0.sip_username', '1001.acme1')
+                ->where('extensions.0.sip_password', null)->where('extensions.0.voicemail_pin', null));
+            $this->assertStringNotContainsString('S3cretPassword99', $show->getContent());
+
+            $edit = $this->get(route('accounts.pbx.extensions.edit', [$this->customer, $ext]));
+            $edit->assertOk()->assertInertia(fn (Assert $p) => $p->component('pbx/ExtensionEdit')->where('extension.voicemail_pin', null));
+
+            $phone = $this->get(route('accounts.pbx.phone', ['account' => $this->customer, 'extension' => $ext->id]));
+            $phone->assertForbidden();
+            $this->assertStringNotContainsString('S3cretPassword99', $phone->getContent());
+        }
+
+        // Levels that can change routing still get them.
+        $ops = User::factory()->create(['role' => AdminRole::Operations->value]);
+        $this->actingAs($ops)->get(route('accounts.pbx.show', $this->customer))->assertInertia(fn (Assert $p) => $p
+            ->where('extensions.0.sip_password', 'S3cretPassword99')->where('extensions.0.voicemail_pin', '4321'));
+        $this->get(route('accounts.pbx.extensions.edit', [$this->customer, $ext]))->assertInertia(fn (Assert $p) => $p->where('extension.voicemail_pin', '4321'));
+        $this->get(route('accounts.pbx.phone', $this->customer))->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->component('pbx/Phone')->where('credentials.password', 'S3cretPassword99'));
     }
 
     public function test_creating_an_extension_generates_credentials_and_syncs_the_switch(): void
