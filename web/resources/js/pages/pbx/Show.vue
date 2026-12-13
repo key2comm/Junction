@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useAccess } from '@/composables/useAccess';
 import { show as showAccount } from '@/routes/accounts';
 import { phone, show } from '@/routes/accounts/pbx';
 import { edit as editExtension } from '@/routes/accounts/pbx/extensions';
@@ -24,7 +25,8 @@ const props = defineProps<{
         extension: string;
         name: string | null;
         sip_username: string;
-        sip_password: string;
+        /** null unless the admin can change routing (read-only levels never get the secrets) */
+        sip_password: string | null;
         voicemail_pin: string | null;
         caller_id_number: string | null;
         outbound_enabled: boolean;
@@ -48,6 +50,8 @@ defineOptions({
 });
 
 const revealed = ref<Record<number, boolean>>({});
+// Passwords, PINs and the web phone (which signs in with them) are for admins who can change the PBX.
+const canManage = useAccess().can('routing', true);
 </script>
 
 <template>
@@ -60,7 +64,7 @@ const revealed = ref<Record<number, boolean>>({});
                 <Badge v-if="account.status !== 'active'" variant="destructive">Account {{ account.status }}: phones can't register or call</Badge>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <Button v-if="extensions.length" variant="outline" as-child>
+                <Button v-if="extensions.length && canManage" variant="outline" as-child>
                     <Link :href="phone(account.id)"><Headphones class="icon" /> Web phone</Link>
                 </Button>
                 <Button variant="outline" as-child><Link :href="showAccount(account.id)">Account</Link></Button>
@@ -106,7 +110,7 @@ const revealed = ref<Record<number, boolean>>({});
                                 <div>{{ e.sip_username }}</div>
                                 <div class="d-flex align-items-center gap-1 text-secondary">
                                     <span>{{ revealed[e.id] ? e.sip_password : '••••••••••••' }}</span>
-                                    <button type="button" class="btn btn-link p-0 link-secondary" :aria-label="revealed[e.id] ? 'Hide password' : 'Show password'" @click="revealed[e.id] = !revealed[e.id]">
+                                    <button v-if="canManage" type="button" class="btn btn-link p-0 link-secondary" :aria-label="revealed[e.id] ? 'Hide password' : 'Show password'" @click="revealed[e.id] = !revealed[e.id]">
                                         <EyeOff v-if="revealed[e.id]" class="icon" /><Eye v-else class="icon" />
                                     </button>
                                 </div>
@@ -120,7 +124,7 @@ const revealed = ref<Record<number, boolean>>({});
                                 <span v-else class="text-secondary">Off</span>
                             </td>
                             <td class="text-end text-nowrap">
-                                <Button size="sm" variant="ghost" as-child>
+                                <Button v-if="canManage" size="sm" variant="ghost" as-child>
                                     <Link :href="phone(account.id, { query: { extension: e.id } })" :aria-label="`Web phone as ${e.extension}`"><Headphones class="icon" /></Link>
                                 </Button>
                                 <Button size="sm" variant="ghost" as-child>

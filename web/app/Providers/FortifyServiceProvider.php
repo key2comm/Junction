@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -29,8 +30,22 @@ class FortifyServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureActions();
+        $this->configureResetPasswordLink();
         $this->configureViews();
         $this->configureRateLimiting();
+    }
+
+    /**
+     * Build the emailed password-reset link from APP_URL, never from the
+     * request. The forgot-password form is public, so with url() a forged Host
+     * header would put an attacker's domain in the mail the victim receives.
+     */
+    private function configureResetPasswordLink(): void
+    {
+        ResetPassword::createUrlUsing(fn ($notifiable, string $token) => rtrim((string) config('app.url'), '/').route('password.reset', [
+            'token' => $token,
+            'email' => $notifiable->getEmailForPasswordReset(),
+        ], false));
     }
 
     /**
