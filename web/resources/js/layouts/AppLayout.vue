@@ -173,7 +173,7 @@ const allAdminNav = computed((): Gated<NavItem | (NavGroup & { items: Gated<NavI
             { title: 'Error messages', href: errorMessages(), icon: PhoneOff, area: 'settings' },
             { title: 'Email (SMTP)', href: email(), icon: Mail, area: 'settings' },
             { title: 'Reports', href: reports(), icon: CalendarClock, area: 'settings' },
-            { title: 'Backups', href: backupSettings(), icon: DatabaseBackup, area: 'settings' },
+            { title: 'Backups', href: backupSettings(), icon: DatabaseBackup, area: 'backups' },
             { title: 'System health', href: systemHealth(), icon: HeartPulse, area: 'monitoring' },
             { title: 'Logs', href: logs(), icon: ScrollText, area: 'settings' },
             { title: 'API Keys', href: aiKeys(), icon: Sparkles, area: 'settings' },

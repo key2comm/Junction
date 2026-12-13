@@ -28,6 +28,10 @@ enum AdminRole: string
         AdminAreas::USERS => [self::WRITE, null, null, null, null],
         // Audit log: owners also set how long it's kept; nobody can edit entries.
         AdminAreas::AUDIT => [self::WRITE, self::READ, null, null, null],
+        // Carrier SIP trunks are trusted by the firewall, so only owners and admins change them.
+        AdminAreas::GATEWAYS => [self::WRITE, self::WRITE, self::READ, self::READ, self::READ],
+        // A backup holds the app key and the whole database.
+        AdminAreas::BACKUPS => [self::WRITE, null, null, null, null],
     ];
 
     public function label(): string
@@ -45,8 +49,8 @@ enum AdminRole: string
     {
         return match ($this) {
             self::Owner => 'Everything, including inviting and removing admins.',
-            self::Admin => 'Everything except managing admins.',
-            self::Operations => 'Customers, carriers, rates, LCR groups, PBX, DIDs, live calls, call records and alerts. No billing or server settings.',
+            self::Admin => 'Everything except managing admins and database backups.',
+            self::Operations => 'Customers, carriers, rates, LCR groups, PBX, DIDs, live calls, call records and alerts. Can\'t change carrier SIP trunks. No billing or server settings.',
             self::Billing => 'Customers, invoices, payments, billing items and profiles, taxes and billing settings. Sees routing and calls but can\'t change them.',
             self::ReadOnly => 'Sees customers, routing, calls and billing, but can\'t change anything. No server settings.',
         };

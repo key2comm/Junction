@@ -16,6 +16,7 @@ import InputError from '@/components/InputError.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAccess } from '@/composables/useAccess';
 import { useBilling } from '@/composables/useBilling';
 import { billingMonth, dateTime, money, titleCase } from '@/lib/format';
 import { edit, index, show } from '@/routes/accounts';
@@ -62,6 +63,9 @@ type Account = {
     sell_rate_deck: { id: number; name: string } | null;
     routing_plan: { id: number; name: string } | null;
 };
+
+/** Only owners and admins change carrier SIP trunks (their hosts are trusted by the firewall). */
+const canEditTrunks = useAccess().can('gateways', true);
 
 const props = defineProps<{
     account: Account;
@@ -402,7 +406,7 @@ const select = 'form-select w-auto';
                                         g.source_port === 'pbx' ? `sends from port ${carrier.ports.pbx}` : null].filter(Boolean).join(' · ') }}
                                 </td>
                                 <td class="text-end tabular-nums">{{ g.priority }}<span v-if="g.weight !== 100" class="text-secondary"> / {{ g.weight }}</span></td>
-                                <td class="text-end text-nowrap">
+                                <td v-if="canEditTrunks" class="text-end text-nowrap">
                                     <Button size="sm" variant="ghost" as-child><Link :href="editSipTrunk([account.id, g.id])" :aria-label="`Edit ${g.label}`"><Pencil class="icon" /></Link></Button>
                                     <Form v-bind="GatewayController.destroy.form([account.id, g.id])" class="d-inline" v-slot="{ processing }">
                                         <Button size="sm" variant="ghost" :disabled="processing" :aria-label="`Remove ${g.label}`"><Trash2 class="icon" /></Button>
@@ -416,7 +420,7 @@ const select = 'form-select w-auto';
                     </table>
                 </div>
 
-                <details class="card card-body" :open="carrier.sip_trunks.length === 0">
+                <details v-if="canEditTrunks" class="card card-body" :open="carrier.sip_trunks.length === 0">
                     <summary class="fw-medium">Add SIP trunk</summary>
                     <Form v-bind="GatewayController.store.form(account.id)" reset-on-success class="mt-3 ss-stack-3" v-slot="{ errors, processing }">
                         <SipTrunkFields :transports="carrier.transports" :ports="carrier.ports" :errors="errors" id-prefix="new" />

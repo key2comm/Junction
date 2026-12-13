@@ -27,6 +27,12 @@ final class AdminAreas
     /** Settings → Audit log: owners and admins only. */
     public const AUDIT = 'audit';
 
+    /** Carrier SIP trunks (gateways): their hosts are trusted by the firewall, so only owners and admins change them. */
+    public const GATEWAYS = 'gateways';
+
+    /** Settings → Backups: a backup holds the app key and the whole database, so owners only. */
+    public const BACKUPS = 'backups';
+
     /** Every admin, whatever their level. */
     public const ANY = 'any';
 
@@ -35,6 +41,8 @@ final class AdminAreas
         self::ANY => ['dashboard', 'dashboard.*'],
         self::USERS => ['admin-users.*', 'admin-invitations.*'],
         self::AUDIT => ['audit.*'],
+        self::BACKUPS => ['backups.*'],
+        self::GATEWAYS => ['accounts.sip-trunks.*'],
         self::MONITORING => ['alerts.*', 'quality.*', 'live.*', 'cdrs.*', 'system-health.*'],
         self::BILLING => [
             'invoices.*', 'accounts.invoices.*', 'accounts.ledger.*', 'billing-items.*', 'billing-profiles.*', 'taxes.*',
@@ -43,13 +51,13 @@ final class AdminAreas
         ],
         self::ROUTING => [
             'carriers.*', 'trunks.*', 'rate-decks.*', 'tariffs.*', 'carrier-rates.*', 'endpoints.*', 'device-status.*', 'dids.*', 'did-import.*',
-            'accounts.sip-trunks.*', 'accounts.carrier-rules.*', 'routing-plans.*', 'pbx.*', 'accounts.pbx.*', 'accounts.route-test', 'accounts.ips.*',
+            'accounts.carrier-rules.*', 'routing-plans.*', 'pbx.*', 'accounts.pbx.*', 'accounts.route-test', 'accounts.ips.*',
             'accounts.blocked-numbers.*',
         ],
         self::ACCOUNTS => ['accounts.*'],
         self::SETTINGS => [
             'certificate.*', 'api-tokens.*', 'ai-keys.*', 'alert-channels.*', 'stir-shaken.*', 'logs.*', 'email.*', 'reports.*', 'captures.*', 'branding.*', 'firewall.*', 'client-defaults.*', 'error-messages.*',
-            'ha.*', 'backups.*',
+            'ha.*',
         ],
     ];
 
@@ -79,6 +87,8 @@ final class AdminAreas
             self::SETTINGS => 'server settings',
             self::USERS => 'admin users',
             self::AUDIT => 'the audit log',
+            self::BACKUPS => 'database backups',
+            self::GATEWAYS => 'carrier SIP trunks',
             default => $area,
         };
     }
