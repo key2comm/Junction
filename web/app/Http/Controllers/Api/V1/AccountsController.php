@@ -67,7 +67,7 @@ class AccountsController extends Controller
             'status' => $account->status->value,
             'billing_type' => $account->billing_type->value,
         ];
-        $account->update(AccountRequest::validateData([...$current, ...$request->all()], $account));
+        $account->update(AccountRequest::validateData([...$current, ...$request->all()], $account, $request->user()));
 
         return response()->json(['data' => Present::account($account->fresh())]);
     }

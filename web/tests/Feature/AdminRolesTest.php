@@ -80,6 +80,55 @@ class AdminRolesTest extends TestCase
         $this->assertDatabaseCount('gateways', 1);
     }
 
+    /** The account form as the page sends it, with the account's own values. */
+    private function accountForm(Account $account, array $changes = []): array
+    {
+        return [
+            'name' => $account->name, 'code' => $account->code, 'is_customer' => '1', 'status' => $account->status->value,
+            'currency' => $account->currency, 'billing_type' => $account->billing_type->value,
+            'credit_limit' => (string) $account->credit_limit, 'timezone' => $account->timezone,
+            ...$changes,
+        ];
+    }
+
+    public function test_a_role_editing_a_field_outside_its_area_gets_an_error(): void
+    {
+        $account = Account::factory()->create(['credit_limit' => '100', 'max_channels' => 10]);
+        $operations = $this->admin(AdminRole::Operations);
+        $billing = $this->admin(AdminRole::Billing);
+        $from = route('accounts.show', $account);
+
+        // Operations can't touch billing fields, and is told so.
+        $this->actingAs($operations)->from($from)->put(route('accounts.update', $account), $this->accountForm($account, ['credit_limit' => '999999']))
+            ->assertSessionHasErrors('credit_limit');
+        $this->assertSame('100.000000', number_format((float) $account->fresh()->credit_limit, 6, '.', ''));
+
+        // Billing can't touch routing fields.
+        $this->actingAs($billing)->from($from)->put(route('accounts.update', $account), $this->accountForm($account, ['max_channels' => 9999]))
+            ->assertSessionHasErrors('max_channels');
+        $this->assertSame(10, $account->fresh()->max_channels);
+
+        // Each role can still change its own fields, and an unchanged form passes.
+        $this->actingAs($operations)->from($from)->put(route('accounts.update', $account), $this->accountForm($account, ['max_channels' => 20, 'status' => 'suspended']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(20, $account->fresh()->max_channels);
+        $this->assertSame('suspended', $account->fresh()->status->value);
+        $this->actingAs($billing)->from($from)->put(route('accounts.update', $account->fresh()), $this->accountForm($account->fresh(), ['credit_limit' => '250']))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(250.0, (float) $account->fresh()->credit_limit);
+    }
+
+    public function test_billing_cannot_change_a_carriers_routing_record(): void
+    {
+        $carrier = Account::factory()->vendor()->create();
+        $this->actingAs($this->admin(AdminRole::Billing))->from(route('accounts.show', $carrier))
+            ->put(route('accounts.update', $carrier), [
+                'name' => $carrier->name, 'code' => $carrier->code, 'is_vendor' => '1', 'status' => $carrier->status->value,
+                'currency' => $carrier->currency, 'billing_type' => $carrier->billing_type->value, 'credit_limit' => (string) $carrier->credit_limit,
+                'timezone' => $carrier->timezone, 'max_inbound' => 5, 'codecs' => ['PCMU', 'PCMA'],
+            ])->assertSessionHasErrors('max_inbound');
+    }
+
     public function test_read_only_cannot_change_anything(): void
     {
         $viewer = $this->admin(AdminRole::ReadOnly);

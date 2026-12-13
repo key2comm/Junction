@@ -5,6 +5,9 @@ namespace App\Http\Requests\Admin;
 use App\Enums\AccountStatus;
 use App\Enums\BillingType;
 use App\Models\Account;
+use App\Models\User;
+use App\Support\AdminAreas;
+use App\Support\AdminRole;
 use App\Services\StirShaken;
 use App\Support\Currencies;
 use App\Support\DialCountries;
@@ -37,7 +40,69 @@ class AccountRequest extends FormRequest
 
     public function after(): array
     {
-        return [fn (Validator $v) => self::checkRoles($v)];
+        return [
+            fn (Validator $v) => self::checkRoles($v),
+            fn (Validator $v) => self::checkAreas($v, $this->user(), $this->route('account')),
+        ];
+    }
+
+    /** Fields that belong to the billing area: a role without billing write can't change them. */
+    public const BILLING_FIELDS = ['credit_limit', 'billing_type', 'low_balance_threshold', 'tax_region', 'billing_profile_id', 'currency', 'billing_email'];
+
+    /** Fields that belong to the routing area: a role without routing write can't change them. */
+    public const ROUTING_FIELDS = [
+        'sell_rate_deck_id', 'routing_plan_id', 'max_channels', 'max_cps', 'burst_channels', 'dialing_scope', 'dialing_countries',
+        'intl_max_calls_hour', 'intl_max_spend_hour', 'stir_attest', 'stir_verify', 'is_customer', 'is_vendor',
+    ];
+
+    /**
+     * Editing an account is open to everyone with customer access, but the
+     * billing and routing fields on it follow those areas' own rules: a field
+     * the user's role can't change and that comes in different is refused with
+     * a message, never silently dropped.
+     */
+    public static function checkAreas(Validator $validator, ?User $user, ?Account $account): void
+    {
+        if (! $user || ! $account) {
+            return;
+        }
+        $data = $validator->getData();
+        foreach ([AdminAreas::BILLING => self::BILLING_FIELDS, AdminAreas::ROUTING => self::ROUTING_FIELDS] as $area => $fields) {
+            if ($user->adminAccess($area) === AdminRole::WRITE) {
+                continue;
+            }
+            foreach ($fields as $field) {
+                if (array_key_exists($field, $data) && ! self::same($data[$field], $account->getAttribute($field))) {
+                    $validator->errors()->add($field, "Your access level ({$user->adminRole()->label()}) can't change this: it needs {$area} access.");
+                }
+            }
+        }
+    }
+
+    /** Are two submitted/stored values the same thing ("100.00" and 100, "" and null, lists in any order)? */
+    public static function same(mixed $a, mixed $b): bool
+    {
+        $norm = function (mixed $v) {
+            if ($v instanceof \BackedEnum) {
+                $v = $v->value;
+            }
+            if (is_array($v)) {
+                $v = array_map('strval', $v);
+                sort($v);
+
+                return $v;
+            }
+            if ($v === null || $v === '') {
+                return null;
+            }
+            if (is_bool($v) || is_numeric($v)) {
+                return (float) $v;
+            }
+
+            return (string) $v;
+        };
+
+        return $norm($a) === $norm($b);
     }
 
     /** @return array<string, mixed> */
@@ -124,11 +189,12 @@ class AccountRequest extends FormRequest
     }
 
     /** Validate plain input (REST API). Throws ValidationException. */
-    public static function validateData(array $input, ?Account $account = null): array
+    public static function validateData(array $input, ?Account $account = null, ?User $by = null): array
     {
         $data = [...$input, ...self::normalise($input)];
         $validator = ValidatorFactory::make($data, self::rulesFor($account), self::messagesFor());
         $validator->after(fn (Validator $v) => self::checkRoles($v));
+        $validator->after(fn (Validator $v) => self::checkAreas($v, $by, $account));
 
         return $validator->validate();
     }
