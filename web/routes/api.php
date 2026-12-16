@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MetricsController;
 use App\Http\Controllers\Api\V1\RateDecksController;
 use App\Http\Controllers\Api\V1\RoutingController;
+use App\Http\Middleware\ApiArea;
 use App\Http\Middleware\ApiAuth;
 use Illuminate\Support\Facades\Route;
 
@@ -30,14 +31,14 @@ Route::prefix('v1')->group(function () {
             Route::get('accounts', [AccountsController::class, 'index']);
             Route::get('accounts/{account}', [AccountsController::class, 'show']);
             Route::get('accounts/{account}/ips', [AccountsController::class, 'ips']);
-            Route::get('accounts/{account}/ledger', [AccountsController::class, 'ledger'])->middleware('billing');
+            Route::get('accounts/{account}/ledger', [AccountsController::class, 'ledger'])->middleware(['billing', ApiArea::class.':billing,read']);
         });
         Route::middleware($can('accounts:write'))->group(function () {
             Route::post('accounts', [AccountsController::class, 'store']);
             Route::patch('accounts/{account}', [AccountsController::class, 'update']);
-            Route::post('accounts/{account}/ips', [AccountsController::class, 'storeIp']);
-            Route::delete('accounts/{account}/ips/{ip}', [AccountsController::class, 'destroyIp'])->scopeBindings();
-            Route::post('accounts/{account}/ledger', [AccountsController::class, 'storeLedgerEntry'])->middleware('billing');
+            Route::post('accounts/{account}/ips', [AccountsController::class, 'storeIp'])->middleware(ApiArea::class.':routing,write');
+            Route::delete('accounts/{account}/ips/{ip}', [AccountsController::class, 'destroyIp'])->scopeBindings()->middleware(ApiArea::class.':routing,write');
+            Route::post('accounts/{account}/ledger', [AccountsController::class, 'storeLedgerEntry'])->middleware(['billing', ApiArea::class.':billing,write']);
         });
 
         Route::middleware($can('rates:read'))->group(function () {
@@ -64,9 +65,9 @@ Route::prefix('v1')->group(function () {
         Route::middleware($can('routing:write'))->scopeBindings()->group(function () {
             Route::post('trunks', [RoutingController::class, 'storeTrunk']);
             Route::patch('trunks/{trunk}', [RoutingController::class, 'updateTrunk']);
-            Route::post('trunks/{trunk}/gateways', [RoutingController::class, 'storeGateway']);
-            Route::patch('trunks/{trunk}/gateways/{gateway}', [RoutingController::class, 'updateGateway']);
-            Route::delete('trunks/{trunk}/gateways/{gateway}', [RoutingController::class, 'destroyGateway']);
+            Route::post('trunks/{trunk}/gateways', [RoutingController::class, 'storeGateway'])->middleware(ApiArea::class.':gateways,write');
+            Route::patch('trunks/{trunk}/gateways/{gateway}', [RoutingController::class, 'updateGateway'])->middleware(ApiArea::class.':gateways,write');
+            Route::delete('trunks/{trunk}/gateways/{gateway}', [RoutingController::class, 'destroyGateway'])->middleware(ApiArea::class.':gateways,write');
             Route::post('routing-plans', [RoutingController::class, 'storePlan']);
             Route::patch('routing-plans/{routing_plan}', [RoutingController::class, 'updatePlan']);
             Route::post('routing-plans/{routing_plan}/routes', [RoutingController::class, 'storeRoute']);

@@ -147,10 +147,10 @@ class QualityTest extends TestCase
         $this->actingAs(User::factory()->create())->get(route('quality.index'))
             ->assertInertia(fn (Assert $p) => $p->component('quality/Index')->has('rows', 1)->where('rows.0.asr', 100)->has("series.{$this->trunk->id}", 1));
 
-        [, $plain] = ApiToken::issue('q', ['routing:read']);
+        [, $plain] = ApiToken::issue('q', ['routing:read'], User::factory()->create());
         $this->withHeaders(['Authorization' => "Bearer {$plain}"])->getJson('/api/v1/quality?group=vendor')
             ->assertOk()->assertJsonPath('data.0.vendor_code', 'VEND')->assertJsonPath('meta.group', 'vendor');
-        [, $cdrOnly] = ApiToken::issue('c', ['cdrs:read']);
+        [, $cdrOnly] = ApiToken::issue('c', ['cdrs:read'], User::factory()->create());
         $this->withHeaders(['Authorization' => "Bearer {$cdrOnly}"])->getJson('/api/v1/quality')->assertForbidden();
     }
 }

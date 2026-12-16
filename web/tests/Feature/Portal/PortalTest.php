@@ -144,7 +144,7 @@ class PortalTest extends TestCase
         $token = ApiToken::query()->sole();
         $this->assertSame($this->customer->id, $token->account_id);
 
-        [$othersToken] = ApiToken::issue('theirs', ['cdrs:read'], account: $this->other);
+        [$othersToken] = ApiToken::issue('theirs', ['cdrs:read'], $this->admin, $this->other);
         $this->actingAs($this->portalUser)->get('/portal/api-tokens')->assertInertia(fn (Assert $p) => $p->has('tokens', 1));
         $this->actingAs($this->portalUser)->withSession($confirmed)->delete("/portal/api-tokens/{$othersToken->id}")->assertNotFound();
         $this->actingAs($this->portalUser)->withSession($confirmed)->delete("/portal/api-tokens/{$token->id}");

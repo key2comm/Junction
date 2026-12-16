@@ -80,7 +80,7 @@ Schedule::call(function () {
     $files = glob(Captures::rawDirectory().'/sip-*.pcap') ?: [];
     $latest = $files ? max(array_map(fn ($f) => (int) @filemtime($f), $files)) : null;
     Cache::put('captures.status', ['raw_files' => count($files), 'raw_bytes' => array_sum(array_map(fn ($f) => (int) @filesize($f), $files)),
-        'latest' => $latest ? date(DATE_ATOM, $latest) : null, 'checked_at' => now()->toIso8601String()], now()->addHour());
+        'latest' => $latest ? date(DATE_ATOM, $latest) : null, 'paused' => is_file(Captures::rawDirectory().'/.paused'), 'checked_at' => now()->toIso8601String()], now()->addHour());
 })->name('softswitch:capture-status')->everyFiveMinutes();
 
 // Fraud and operational alerts.

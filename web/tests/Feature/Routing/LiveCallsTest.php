@@ -212,7 +212,7 @@ class LiveCallsTest extends TestCase
     public function test_api_returns_the_snapshot(): void
     {
         (new LiveCalls($this->fakeSwitch()))->refresh();
-        [, $plain] = ApiToken::issue('live', ['routing:read']);
+        [, $plain] = ApiToken::issue('live', ['routing:read'], User::factory()->create());
 
         $this->withHeaders(['Authorization' => "Bearer {$plain}"])->getJson('/api/v1/live-calls')
             ->assertOk()->assertJsonCount(3, 'data')->assertJsonPath('data.0.gateway', 'Primary');

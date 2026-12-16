@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- **API tokens follow their creator's access.** A token stops working when the user who made it is removed, and only does what that user's role can still do: demote an admin and their tokens lose the same access. This includes customer tokens an admin made. Customer tokens made in the portal keep working while their creator still belongs to that customer.
+- **Account edits follow the role matrix.** Anyone who can edit customers could also change billing fields (credit limit, billing type, tax region, billing profile, currency, billing email) and routing fields (tariff, routing plan, call limits, dialing rules, STIR/SHAKEN, a carrier's routing record). A role that can't change a field now gets an error on it. Operations can still suspend accounts. The same applies in the REST API.
+- **The SIP capture pauses when the disk is nearly full.** A new check (`softswitch-capture-guard`, every minute) stops the capture when less than 10% of the disk is free and starts it again at 15%. Set `SS_CAPTURE_MIN_FREE_PCT` in `/etc/softswitch/softswitch.conf` to change the floor. A new alert, **SIP capture paused**, is on by default, and Settings → Call captures shows the state.
+- A changed or reset password signs out every other session.
+- Backups and scheduled reports over SFTP need the server's host key fingerprint, and refuse any other server.
+- Settings → Backups is for owners only (a backup holds the app key and the whole database).
+- Only owners and admins can add or edit carrier SIP trunks (the gateway hosts the firewall trusts). Other roles can see them.
+- Password reset links are built from the configured site address.
+- PBX extension passwords, voicemail PINs and the admin web phone are only for roles that can change routing.
+
 ## v2.10.0 (2026-12-11)
 
 ### Added

@@ -472,6 +472,16 @@ class SystemHealth
             $add('disk', 'Disk space', $state, sprintf('%s%% used, %s free.', $pct, self::bytes($fast['disk']['total'] - $fast['disk']['used'])), 'disk_space', $pct >= $limit, ['used_percent' => $pct]);
         }
 
+        // The SIP capture, which pauses itself when the disk is nearly full (softswitch-capture-guard).
+        $capture = Cache::get('captures.status');
+        if (! $capture) {
+            $add('capture', 'SIP capture', 'unknown', $unknown, 'capture_paused');
+        } elseif (! empty($capture['paused'])) {
+            $add('capture', 'SIP capture', 'warning', 'Paused because the disk is nearly full: new calls are not being captured. It starts again by itself once there is room (free some space, or raise the floor with SS_CAPTURE_MIN_FREE_PCT).', 'capture_paused', true);
+        } else {
+            $add('capture', 'SIP capture', 'ok', 'Running.', 'capture_paused');
+        }
+
         // Backups.
         $b = $slow['backup'] ?? null;
         if (! $slowFresh || ! $b) {

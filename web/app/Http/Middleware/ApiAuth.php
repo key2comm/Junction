@@ -19,7 +19,7 @@ class ApiAuth
         if (! $token) {
             $plain = (string) $request->bearerToken();
             $token = $plain !== '' ? ApiToken::findByPlaintext($plain) : null;
-            if (! $token || ! $token->usable()) {
+            if (! $token || ! $token->usable() || $token->user === null) {
                 return response()->json(['message' => 'Invalid, expired or revoked API token.'], 401, ['WWW-Authenticate' => 'Bearer']);
             }
             $request->attributes->set('api_token', $token);
@@ -33,6 +33,9 @@ class ApiAuth
 
         if ($ability !== null && ! $token->can($ability)) {
             return response()->json(['message' => "This token does not have the {$ability} ability."], 403);
+        }
+        if ($ability !== null && ! $token->creatorMayUse($ability)) {
+            return response()->json(['message' => 'The user who made this token no longer has this access.'], 403);
         }
 
         return $next($request);

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\AdminAreas;
+use App\Support\AdminRole;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -34,6 +36,20 @@ class ApiToken extends Model
 
     /** A token scoped to one customer account can only have these. */
     public const CUSTOMER_ABILITIES = ['accounts:read', 'cdrs:read', 'billing:read'];
+
+    /** Ability => [admin area, access level] the creating user must still hold. */
+    private const ABILITY_AREAS = [
+        'accounts:read' => [AdminAreas::ACCOUNTS, AdminRole::READ],
+        'accounts:write' => [AdminAreas::ACCOUNTS, AdminRole::WRITE],
+        'rates:read' => [AdminAreas::ROUTING, AdminRole::READ],
+        'rates:write' => [AdminAreas::ROUTING, AdminRole::WRITE],
+        'routing:read' => [AdminAreas::ROUTING, AdminRole::READ],
+        'routing:write' => [AdminAreas::ROUTING, AdminRole::WRITE],
+        'cdrs:read' => [AdminAreas::MONITORING, AdminRole::READ],
+        'billing:read' => [AdminAreas::BILLING, AdminRole::READ],
+        'alerts:read' => [AdminAreas::MONITORING, AdminRole::READ],
+        'metrics:read' => [AdminAreas::MONITORING, AdminRole::READ],
+    ];
 
     protected function casts(): array
     {
@@ -100,5 +116,33 @@ class ApiToken extends Model
     public function can(string $ability): bool
     {
         return in_array($ability, $this->abilities ?? [], true);
+    }
+
+    /**
+     * Does the user who made this token still hold the access it was given? A
+     * token outlives nothing: remove or demote its creator and it stops working.
+     * A customer's own portal token only needs its creator to still belong to
+     * that customer.
+     */
+    public function creatorHolds(string $area, string $level): bool
+    {
+        $user = $this->user;
+        if (! $user) {
+            return false;
+        }
+        if (! $user->isAdmin()) {
+            return $this->account_id !== null && $user->account_id === $this->account_id;
+        }
+        $access = $user->adminAccess($area);
+
+        return $level === AdminRole::WRITE ? $access === AdminRole::WRITE : $access !== null;
+    }
+
+    /** Does the creator still hold the access this ability stands for? */
+    public function creatorMayUse(string $ability): bool
+    {
+        [$area, $level] = self::ABILITY_AREAS[$ability] ?? [AdminAreas::SETTINGS, AdminRole::WRITE];
+
+        return $this->creatorHolds($area, $level);
     }
 }

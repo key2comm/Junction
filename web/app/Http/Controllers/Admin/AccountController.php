@@ -23,6 +23,8 @@ use App\Services\StirShaken;
 use App\Services\IncludedMinutes;
 use App\Services\Router;
 use App\Services\Taxes;
+use App\Support\AdminAreas;
+use App\Support\AdminRole;
 use App\Support\Billing;
 use App\Support\ClientDefaults;
 use App\Support\Currencies;
@@ -33,6 +35,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -249,6 +252,25 @@ class AccountController extends Controller
         ];
     }
 
+    /** A carrier's routing record is routing: refuse a change from a role that can't edit routing. */
+    private function checkCarrierAccess(Request $request, Account $account): void
+    {
+        $user = $request->user();
+        if ($user->adminAccess(AdminAreas::ROUTING) === AdminRole::WRITE) {
+            return;
+        }
+        $current = self::carrierValues($account);
+        $errors = [];
+        foreach ($current as $field => $value) {
+            if ($request->has($field) && ! AccountRequest::same($request->input($field), $value)) {
+                $errors[$field] = "Your access level ({$user->adminRole()->label()}) can't change this: it needs routing access.";
+            }
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
     /** Validates a carrier's settings; returns the routing record's columns. */
     private function carrierSettings(Request $request): array
     {
@@ -288,6 +310,9 @@ class AccountController extends Controller
     public function update(AccountRequest $request, Account $account): RedirectResponse
     {
         $data = $request->validated();
+        if ($data['is_vendor']) {
+            $this->checkCarrierAccess($request, $account);
+        }
         $carrier = $data['is_vendor'] ? $this->carrierSettings($request) : null;
         $profileChange = $data['is_customer'] && array_key_exists('billing_profile_id', $data)
             && (int) $data['billing_profile_id'] !== (int) $account->billing_profile_id;

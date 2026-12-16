@@ -1,0 +1,11 @@
+# Rendered by install.sh to /etc/systemd/system/softswitch-capture-guard.timer
+[Unit]
+Description=Junction SIP capture disk guard, every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
