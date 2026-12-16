@@ -113,6 +113,18 @@ class DidExportAndFreeTest extends TestCase
         $this->assertCount(2, array_filter(explode("\n", $filtered)));
     }
 
+    public function test_export_does_not_let_text_start_a_spreadsheet_formula(): void
+    {
+        $this->customer->update(['name' => '=HYPERLINK("x")']);
+        PbxDid::create(['number' => '14165550100', 'account_id' => $this->customer->id, 'provider_account_id' => $this->carrier->id,
+            'language' => 'en', 'status' => 'active', 'description' => '+cmd|x']);
+
+        $rows = array_map('str_getcsv', array_filter(explode("\n", $this->actingAs($this->admin)->get(route('dids.export'))->streamedContent())));
+        $this->assertSame("'=HYPERLINK(\"x\")", $rows[1][2]);
+        $this->assertSame("'+cmd|x", $rows[1][11]);
+        $this->assertSame('14165550100', $rows[1][0]); // plain numbers are untouched
+    }
+
     public function test_search_finds_number_comment_or_customer(): void
     {
         $other = Account::factory()->create(['is_customer' => true, 'is_vendor' => false, 'code' => 'BETA02', 'name' => 'Beta Widgets']);

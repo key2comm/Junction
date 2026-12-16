@@ -65,14 +65,15 @@ class DidController extends Controller
                 'language', 'status', 'status_reason', 'comment', 'created_at', 'updated_at']);
             foreach ($query->lazy(500) as $d) {
                 $dest = $d->destination ?? [];
-                fputcsv($out, [
+                // Free text (names, comments) can start with = + - @, which a spreadsheet would run as a formula.
+                fputcsv($out, array_map([CdrController::class, 'cell'], [
                     $d->number, $d->account?->code, $d->account?->name, $d->provider?->code, $d->provider?->name,
                     ($dest['type'] ?? null) === 'endpoint' ? $dest['target'] : null,
                     ($dest['type'] ?? null) === 'number' ? $dest['target'] : null,
                     $d->account ? $this->pbx->describe($d->account, $d->destination) : null,
                     $d->language, $d->status, $d->status_reason, $d->description,
                     $d->created_at?->toIso8601String(), $d->updated_at?->toIso8601String(),
-                ]);
+                ]));
             }
             fclose($out);
         }, 'dids-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv']);
