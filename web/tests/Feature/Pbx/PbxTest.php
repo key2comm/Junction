@@ -331,4 +331,24 @@ class PbxTest extends TestCase
         $this->get(route('portal.phone', ['extension' => $other]))->assertInertia(fn (Assert $p) => $p->where('credentials.username', '1001.acme1'));
         $this->get(route('accounts.pbx.show', $this->customer))->assertRedirect();
     }
+
+    public function test_extension_name_and_password_cannot_carry_freeswitch_variables(): void
+    {
+        $base = ['extension' => '1002', 'sip_username' => '1002.acme1', 'sip_password' => 'S3cretPassword99', 'ring_seconds' => 20, 'outbound_enabled' => '0'];
+
+        $this->actingAs($this->admin)->post(route('accounts.pbx.extensions.store', $this->customer), [...$base, 'name' => '$${local_ip_v4}'])
+            ->assertSessionHasErrors('name');
+        $this->actingAs($this->admin)->post(route('accounts.pbx.extensions.store', $this->customer), [...$base, 'sip_password' => 'Pass$${default_password}x'])
+            ->assertSessionHasErrors('sip_password');
+        $this->assertSame(0, $this->customer->pbxExtensions()->count());
+    }
+
+    public function test_a_dollar_sign_already_stored_is_written_so_freeswitch_does_not_expand_it(): void
+    {
+        $ext = $this->extension(['name' => '$${local_ip_v4}', 'sip_password' => 'Pass$${default_password}x']);
+
+        $xml = app(PbxSync::class)->render($ext);
+        $this->assertStringNotContainsString('$', $xml);
+        $this->assertStringContainsString('&#36;&#36;{local_ip_v4}', $xml);
+    }
 }

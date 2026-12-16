@@ -148,9 +148,10 @@ class PbxController extends Controller
 
         $data = $request->validate([
             'extension' => ['required', 'string', Pbx::NUMBER_RULE],
-            'name' => ['nullable', 'string', 'max:64'],
+            // No "$": FreeSWITCH would expand "${...}" and "$${...}" in what it reads from the directory.
+            'name' => ['nullable', 'string', 'max:64', 'not_regex:/\$/'],
             'sip_username' => ['nullable', 'string', 'regex:/^[a-z0-9][a-z0-9._-]{2,63}$/'],
-            'sip_password' => ['nullable', 'string', 'min:12', 'max:64', 'regex:/^[\x21-\x7e]+$/'],
+            'sip_password' => ['nullable', 'string', 'min:12', 'max:64', 'regex:/^[A-Za-z0-9!#%*+,.\/:=?@^_~-]+$/'],
             'caller_id_number' => ['nullable', 'required_if:outbound_enabled,true', 'string', 'regex:/^[0-9]{7,15}$/'],
             'outbound_enabled' => ['boolean'],
             'voicemail_enabled' => ['boolean'],
