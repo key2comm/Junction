@@ -8,6 +8,8 @@ use App\Models\Endpoint;
 use App\Models\EndpointRule;
 use App\Models\PbxDid;
 use App\Services\Pbx;
+use App\Support\AdminAreas;
+use App\Support\AdminRole;
 use App\Support\IpNet;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -81,14 +83,18 @@ class EndpointController extends Controller
         return to_route('endpoints.index');
     }
 
-    public function edit(Endpoint $endpoint): Response
+    public function edit(Request $request, Endpoint $endpoint): Response
     {
+        // The login a device's PBX registers with: only roles that can change routing see it.
+        $reveal = $request->user()->adminAccess(AdminAreas::ROUTING) === AdminRole::WRITE;
+
         return Inertia::render('endpoints/Form', [
             'endpoint' => [
                 ...$endpoint->only(['id', 'account_id', 'kind', 'mode', 'name', 'enabled', 'hosts', 'transport', 'port', 'delivery', 'flow',
                     'forward_number', 'failover_endpoint_id', 'ring_seconds', 'pbx_destination', 'codecs', 'caller_id_number', 'add_one', 'match_dids',
                     'forward_caller_id', 'max_inbound', 'max_outbound', 'max_total', 'notes', 'sip_username']),
-                'sip_password' => $endpoint->sip_password,
+                'sip_password' => $reveal ? $endpoint->sip_password : null,
+                'has_password' => $endpoint->sip_password !== null,
                 'rules' => $endpoint->rules->map(fn (EndpointRule $r) => $r->only(['type', 'value']))->values(),
                 'dids' => $this->didCount($endpoint),
             ],
