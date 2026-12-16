@@ -23,7 +23,13 @@ class PcapExtractor
     /** Raw files are rotated every 5 minutes (softswitch-capture.service -G 300). */
     public const ROTATE_SECONDS = 300;
 
-    public function __construct(private ?string $rawDirectory = null) {}
+    /** The most packet bytes one call's file may hold (a busy or hostile capture can't use more memory than this). */
+    public const MAX_BYTES = 64 * 1024 * 1024;
+
+    /** Packet bytes held so far by the extraction in progress. */
+    private int $held = 0;
+
+    public function __construct(private ?string $rawDirectory = null, private int $maxBytes = self::MAX_BYTES) {}
 
     /** @return string|null the per-call file's path on the local disk, or null when nothing was captured */
     public function extract(Cdr $cdr): ?string
@@ -36,16 +42,19 @@ class PcapExtractor
         // BYE and its retransmissions (up to 32 s) after the call ends.
         $to = CarbonImmutable::parse($cdr->ended_at ?? $cdr->started_at)->addSeconds(40)->getTimestamp();
 
+        $this->held = 0;
         $header = null;
         $matched = [];    // [ts, record bytes]
         $fragKeys = [];   // IPv4 fragments of matched packets
-        $fragments = [];  // fragment key => list of [ts, record bytes]
-        foreach ($this->files($from, $to) as $file) {
-            $this->scan($file, $from, $to, $needles, $header, $matched, $fragKeys, $fragments);
+        $files = $this->files($from, $to);
+        foreach ($files as $file) {
+            $this->scan($file, $from, $to, $needles, $header, $matched, $fragKeys);
         }
-        foreach (array_keys($fragKeys) as $key) {
-            foreach ($fragments[$key] ?? [] as $record) {
-                $matched[] = $record;
+        // The other fragments of a matched packet carry no Call-ID: a second pass
+        // picks up just those, so nothing else in the window is held in memory.
+        if ($fragKeys !== []) {
+            foreach ($files as $file) {
+                $this->scan($file, $from, $to, [], $header, $matched, $fragKeys, wantKeys: $fragKeys);
             }
         }
         if ($matched === [] || $header === null) {
@@ -85,7 +94,7 @@ class PcapExtractor
         return array_values($files);
     }
 
-    private function scan(string $file, int $from, int $to, array $needles, ?string &$header, array &$matched, array &$fragKeys, array &$fragments): void
+    private function scan(string $file, int $from, int $to, array $needles, ?string &$header, array &$matched, array &$fragKeys, ?array $wantKeys = null): void
     {
         $h = @fopen($file, 'rb');
         if ($h === false) {
@@ -126,6 +135,14 @@ class PcapExtractor
                     continue;
                 }
                 $key = $ipOffset !== null ? $this->fragmentKey($data, $ipOffset) : null;
+                if ($wantKeys !== null) {
+                    // Second pass: only the fragments of packets that matched.
+                    if ($key !== null && isset($wantKeys[$key]) && ! $this->hold($matched, $ts + 0, $rh.$data)) {
+                        return;
+                    }
+
+                    continue;
+                }
                 $hit = false;
                 foreach ($needles as $needle) {
                     if (str_contains($data, $needle)) {
@@ -134,17 +151,29 @@ class PcapExtractor
                     }
                 }
                 if ($hit) {
-                    $matched[] = [$ts + 0, $rh.$data];
+                    if (! $this->hold($matched, $ts + 0, $rh.$data)) {
+                        return; // enough for one call
+                    }
                     if ($key !== null) {
                         $fragKeys[$key] = true;
                     }
-                } elseif ($key !== null) {
-                    $fragments[$key][] = [$ts + 0, $rh.$data];
                 }
             }
         } finally {
             fclose($h);
         }
+    }
+
+    /** Keep a packet unless this call's file would pass MAX_BYTES. */
+    private function hold(array &$matched, int $ts, string $record): bool
+    {
+        if ($this->held + strlen($record) > $this->maxBytes) {
+            return false;
+        }
+        $this->held += strlen($record);
+        $matched[] = [$ts, $record];
+
+        return true;
     }
 
     /** "src|dst|id|proto" for an IPv4 fragment, else null. */

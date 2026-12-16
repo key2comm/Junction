@@ -45,6 +45,7 @@ type Endpoint = {
     notes: string | null;
     sip_username: string | null;
     sip_password: string | null;
+    has_password?: boolean;
     rules: { type: RuleType; value: string }[];
     dids: number;
 };
@@ -335,7 +336,7 @@ function submit() {
                                 <div class="ss-grid gap-1">
                                     <Label for="sip_password">Password</Label>
                                     <div class="d-flex gap-1">
-                                        <Input id="sip_password" v-model="form.sip_password" :type="showPassword ? 'text' : 'password'" class="font-monospace" autocomplete="new-password" />
+                                        <Input id="sip_password" v-model="form.sip_password" :type="showPassword ? 'text' : 'password'" class="font-monospace" autocomplete="new-password" :placeholder="endpoint?.has_password && !endpoint.sip_password ? 'Hidden: needs routing access' : ''" />
                                         <Button type="button" variant="ghost" size="sm" :aria-label="showPassword ? 'Hide password' : 'Show password'" @click="showPassword = !showPassword">
                                             <EyeOff v-if="showPassword" class="icon" /><Eye v-else class="icon" />
                                         </Button>

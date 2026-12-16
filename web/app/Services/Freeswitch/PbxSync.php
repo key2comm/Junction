@@ -146,9 +146,18 @@ class PbxSync
     }
 
     /** A device's SIP trunk login: the outside PBX registers with it and sends calls through it. */
+    /**
+     * XML-escape a value. "$" becomes &#36;: FreeSWITCH expands "$${var}" in the
+     * raw text before it parses the XML, so a literal "$" has to get past that.
+     */
+    private static function escape(mixed $value): string
+    {
+        return str_replace('$', '&#36;', htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES));
+    }
+
     public function renderTrunk(Endpoint $device): string
     {
-        $e = fn ($value) => htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES);
+        $e = self::escape(...);
         $params = ['password' => (string) $device->sip_password, 'vm-enabled' => 'false'];
         $variables = [
             // Calls it sends run dialplan/device.xml (device.lua: out through the customer's LCR).
@@ -167,7 +176,7 @@ class PbxSync
 
     public function render(PbxExtension $extension): string
     {
-        $e = fn ($value) => htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES);
+        $e = self::escape(...);
         $params = ['password' => $extension->sip_password];
         $params['vm-enabled'] = $extension->voicemail_enabled ? 'true' : 'false';
         if ($extension->voicemail_enabled && $extension->voicemail_pin) {

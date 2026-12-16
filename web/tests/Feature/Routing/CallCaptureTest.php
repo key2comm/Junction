@@ -99,6 +99,26 @@ class CallCaptureTest extends TestCase
         $this->assertStringContainsString('BYE', $packets[4]);
     }
 
+    public function test_one_calls_file_is_capped_in_size(): void
+    {
+        $cdr = Cdr::factory()->create(['started_at' => '2026-11-10 12:01:00', 'ended_at' => '2026-11-10 12:02:00', 'sip_call_id' => 'abc123@192.0.2.10']);
+        $t = strtotime('2026-11-10 12:01:00 UTC');
+        $frames = [];
+        for ($i = 0; $i < 200; $i++) {
+            $frames[] = [$t + 1, $this->frame("INVITE sip:1@x SIP/2.0\r\nCall-ID: abc123@192.0.2.10\r\nX: ".str_repeat('a', 400).$i."\r\n")];
+        }
+        $this->writeCapture('sip-20261110120000.pcap', $frames);
+
+        // About 500 bytes a packet: a 10 KB cap keeps only the first few.
+        $path = (new PcapExtractor($this->dir, maxBytes: 10 * 1024))->extract($cdr);
+        $kept = count($this->packets(Storage::disk('local')->get($path)));
+        $this->assertGreaterThan(5, $kept);
+        $this->assertLessThan(30, $kept);
+
+        // With the default cap all of it is kept.
+        $this->assertCount(200, $this->packets(Storage::disk('local')->get((new PcapExtractor($this->dir))->extract($cdr))));
+    }
+
     public function test_cdrs_queue_their_capture_and_the_list_links_to_it(): void
     {
         Queue::fake();

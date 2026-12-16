@@ -77,6 +77,9 @@ class RateImporter
             $import->update(['status' => 'failed', 'errors' => $e->errors, 'stats' => ['rows' => $e->rows], 'finished_at' => now()]);
         } catch (Throwable $e) {
             $import->update(['status' => 'failed', 'errors' => [$e->getMessage()], 'finished_at' => now()]);
+        } finally {
+            // The rates are in the database (or the import failed): the upload isn't needed any more.
+            Storage::disk('local')->delete($import->path);
         }
     }
 
@@ -192,11 +195,15 @@ class RateImporter
         if (count($errors) <= self::MAX_ERRORS) {
             // Exact copies of a row (carrier files often have a few) are dropped;
             // the same prefix with a different rate is a mistake in the file.
+            // One sort over the table (a row-by-row self-join would take quadratic time on a file of copies).
             $copies = DB::delete(
-                'DELETE FROM rate_import_rows t USING rate_import_rows k
-                 WHERE k.prefix = t.prefix AND k.effective_from = t.effective_from AND k.line < t.line
-                   AND k.rate = t.rate AND k.connect_fee = t.connect_fee AND k.initial_increment = t.initial_increment
-                   AND k.increment = t.increment AND k.destination IS NOT DISTINCT FROM t.destination',
+                'DELETE FROM rate_import_rows WHERE line IN (
+                     SELECT line FROM (
+                         SELECT line, row_number() OVER (
+                             PARTITION BY prefix, effective_from, rate, connect_fee, initial_increment, increment, destination
+                             ORDER BY line) AS n
+                         FROM rate_import_rows) copies
+                     WHERE n > 1)',
             );
             $dupes = DB::select(
                 'SELECT prefix, min(line) AS first, (array_agg(line ORDER BY line))[2:] AS others

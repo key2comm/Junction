@@ -166,6 +166,13 @@ class EndpointTest extends TestCase
         $this->assertSame('SIP trunk acme.office', $e->summary());
         $this->actingAs($this->admin)->get(route('endpoints.edit', $e))->assertInertia(fn (Assert $p) => $p->where('endpoint.sip_password', 'Abcdefgh12345678'));
 
+        // Roles that can only look at routing don't get the login's password.
+        foreach ([\App\Support\AdminRole::ReadOnly, \App\Support\AdminRole::Billing] as $role) {
+            $viewer = User::factory()->create(['role' => $role]);
+            $this->actingAs($viewer)->get(route('endpoints.edit', $e))
+                ->assertInertia(fn (Assert $p) => $p->where('endpoint.sip_password', null)->where('endpoint.has_password', true)->where('endpoint.sip_username', 'acme.office'));
+        }
+
         // The directory entry the PBX registers with: authenticated calls run the device dialplan.
         $xml = app(PbxSync::class)->renderTrunk($e);
         $this->assertStringContainsString('<user id="acme.office">', $xml);

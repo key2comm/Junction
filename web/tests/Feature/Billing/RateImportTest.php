@@ -243,6 +243,33 @@ class RateImportTest extends TestCase
         $this->assertSame(2, $deck->rates()->count());
     }
 
+    public function test_many_identical_rows_are_collapsed_to_one(): void
+    {
+        $import = $this->import("prefix,rate\n".str_repeat("44,0.01\n", 20000)."33,0.02\n");
+
+        $this->assertSame('done', $import->status, json_encode($import->errors));
+        $this->assertSame(19999, $import->stats['duplicates_skipped']);
+        $this->assertSame(2, Rate::query()->where('rate_deck_id', $this->deck->id)->count());
+    }
+
+    public function test_the_uploaded_file_is_deleted_whether_the_import_worked_or_not(): void
+    {
+        $ok = $this->import("prefix,rate\n44,0.01\n");
+        $this->assertSame('done', $ok->status);
+        Storage::disk('local')->assertMissing($ok->path);
+
+        $bad = $this->import("prefix,rate\nabc,0.01\n");
+        $this->assertSame('failed', $bad->status);
+        Storage::disk('local')->assertMissing($bad->path);
+
+        // And when the worker died.
+        Storage::disk('local')->put('rate-imports/died.csv', 'x');
+        $import = RateImport::create(['rate_deck_id' => $this->deck->id, 'filename' => 'x.csv', 'path' => 'rate-imports/died.csv', 'mode' => 'update',
+            'effective_from' => now(), 'status' => 'running']);
+        (new \App\Jobs\ImportRates($import))->failed(new \RuntimeException('killed'));
+        Storage::disk('local')->assertMissing('rate-imports/died.csv');
+    }
+
     public function test_an_import_whose_worker_died_is_marked_failed(): void
     {
         $deck = RateDeck::factory()->create();
