@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.11.0 (2026-12-15)
 
 ### Security
 - **API tokens follow their creator's access.** A token stops working when the user who made it is removed, and only does what that user's role can still do: demote an admin and their tokens lose the same access. This includes customer tokens an admin made. Customer tokens made in the portal keep working while their creator still belongs to that customer.
