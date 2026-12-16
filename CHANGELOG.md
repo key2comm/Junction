@@ -6,6 +6,11 @@
 - **API tokens follow their creator's access.** A token stops working when the user who made it is removed, and only does what that user's role can still do: demote an admin and their tokens lose the same access. This includes customer tokens an admin made. Customer tokens made in the portal keep working while their creator still belongs to that customer.
 - **Account edits follow the role matrix.** Anyone who can edit customers could also change billing fields (credit limit, billing type, tax region, billing profile, currency, billing email) and routing fields (tariff, routing plan, call limits, dialing rules, STIR/SHAKEN, a carrier's routing record). A role that can't change a field now gets an error on it. Operations can still suspend accounts. The same applies in the REST API.
 - **The SIP capture pauses when the disk is nearly full.** A new check (`softswitch-capture-guard`, every minute) stops the capture when less than 10% of the disk is free and starts it again at 15%. Set `SS_CAPTURE_MIN_FREE_PCT` in `/etc/softswitch/softswitch.conf` to change the floor. A new alert, **SIP capture paused**, is on by default, and Settings → Call captures shows the state.
+- The device edit page no longer shows a device's SIP trunk password to roles that can't change routing (Read-only, Billing). They see that one is set.
+- PBX extension names can't contain `$`, and extension SIP passwords use the same letters, digits and `! # % * + , . / : = ? @ ^ _ ~ -` as device passwords. A `$` already saved is written safely into the FreeSWITCH directory.
+- Call-record (PCAP) extraction holds at most 64 MB of packets per call, and reads the capture in two passes so it doesn't keep every fragment in memory.
+- The DID export (CSV) prefixes cells that start with `=`, `+`, `-` or `@`, as the other exports do, so a spreadsheet doesn't run them as formulas.
+- Rate imports drop exact duplicate rows with one sort instead of a row-by-row self-join, so a file of repeated lines can't tie up the database. The uploaded file is deleted when the import finishes, fails or its worker dies.
 - A changed or reset password signs out every other session.
 - Backups and scheduled reports over SFTP need the server's host key fingerprint, and refuse any other server.
 - Settings → Backups is for owners only (a backup holds the app key and the whole database).
