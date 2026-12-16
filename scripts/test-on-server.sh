@@ -13,6 +13,8 @@ cd "$(git rev-parse --show-toplevel)"
 # Send the working tree (including uncommitted changes) of web/ only.
 tar --exclude=./vendor --exclude=./node_modules --exclude=./public/build -C web -cf - . \
 	| ssh "$host" 'mkdir -p ~/softswitch-ci/web && cd ~/softswitch-ci/web && find . -mindepth 1 -maxdepth 1 ! -name vendor ! -name node_modules -exec rm -rf {} + && tar -xf -'
+# The deploy scripts some tests run (the capture guard).
+tar -C deploy -cf - sbin | ssh "$host" 'mkdir -p ~/softswitch-ci/deploy && cd ~/softswitch-ci/deploy && rm -rf sbin && tar -xf -'
 ssh "$host" "set -e
 	me=\$(id -un)
 	sudo -u postgres psql -qAtX -c \"SELECT 1 FROM pg_roles WHERE rolname='\$me'\" | grep -q 1 || sudo -u postgres createuser \"\$me\"

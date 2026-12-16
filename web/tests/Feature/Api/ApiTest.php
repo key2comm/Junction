@@ -313,10 +313,10 @@ class ApiTest extends TestCase
         $trunk = Trunk::factory()->create();
 
         $this->admin->update(['role' => AdminRole::Operations]);
-        $this->api($plain)->postJson("/api/v1/trunks/{$trunk->id}/gateways", ['host' => '192.0.2.20'])->assertForbidden();
+        $this->api($plain)->postJson("/api/v1/trunks/{$trunk->id}/gateways", ['label' => 'Primary', 'host' => '192.0.2.20'])->assertForbidden();
 
         $this->admin->update(['role' => AdminRole::Admin]);
-        $this->api($plain)->postJson("/api/v1/trunks/{$trunk->id}/gateways", ['host' => '192.0.2.20'])->assertCreated();
+        $this->api($plain)->postJson("/api/v1/trunks/{$trunk->id}/gateways", ['label' => 'Primary', 'host' => '192.0.2.20'])->assertCreated();
     }
 }
 

@@ -86,7 +86,7 @@ class AdminRolesTest extends TestCase
         return [
             'name' => $account->name, 'code' => $account->code, 'is_customer' => '1', 'status' => $account->status->value,
             'currency' => $account->currency, 'billing_type' => $account->billing_type->value,
-            'credit_limit' => (string) $account->credit_limit, 'timezone' => $account->timezone,
+            'credit_limit' => (string) $account->credit_limit, 'timezone' => $account->timezone ?? 'UTC',
             ...$changes,
         ];
     }
@@ -125,7 +125,7 @@ class AdminRolesTest extends TestCase
             ->put(route('accounts.update', $carrier), [
                 'name' => $carrier->name, 'code' => $carrier->code, 'is_vendor' => '1', 'status' => $carrier->status->value,
                 'currency' => $carrier->currency, 'billing_type' => $carrier->billing_type->value, 'credit_limit' => (string) $carrier->credit_limit,
-                'timezone' => $carrier->timezone, 'max_inbound' => 5, 'codecs' => ['PCMU', 'PCMA'],
+                'timezone' => $carrier->timezone ?? 'UTC', 'max_inbound' => 5, 'codecs' => ['PCMU', 'PCMA'],
             ])->assertSessionHasErrors('max_inbound');
     }
 
