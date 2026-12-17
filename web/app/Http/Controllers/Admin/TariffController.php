@@ -36,7 +36,7 @@ class TariffController extends Controller
             'sources.*.exists' => 'Choose Carrier Rates only.',
         ]);
 
-        $sources = RateDeck::query()->whereIn('id', $data['sources'])->get(['id', 'name', 'currency']);
+        $sources = RateDeck::query()->whereIn('id', $data['sources'])->orderBy('name')->get(['id', 'name', 'currency']);
         if ($wrong = $sources->firstWhere('currency', '!=', $rateDeck->currency)) {
             throw ValidationException::withMessages(['sources' => "{$wrong->name} is in {$wrong->currency}, but this tariff is in {$rateDeck->currency}."]);
         }

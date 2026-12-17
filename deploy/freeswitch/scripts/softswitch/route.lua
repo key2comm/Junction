@@ -4,7 +4,7 @@
   (softswitch_identify / softswitch_route), the same ones the admin UI's route
   tester uses; this script applies them to the call:
 
-    0. a number we host (a PBX DID) goes to its PBX destination instead
+    0. a number we host (a PBX DID) goes to its PBX destination instead (did.lua)
     1. identify the customer by source IP (+ tech prefix), or else by a
        customer device's receiving rules (From domain, caller number, IP)
     2. STIR/SHAKEN (when on): check the caller's Identity header (stir.lua)
@@ -12,8 +12,8 @@
        signing the call with our certificate when the customer is set up for it
     4. leave softswitch_* variables on the call for the CDR (posted by mod_xml_cdr)
 
-  Installed to $${script_dir}/softswitch/ by install.sh, with util.lua, lcr.lua
-  and pbx.lua.
+  Installed to $${script_dir}/softswitch/ by install.sh, with util.lua, lcr.lua,
+  did.lua and pbx.lua.
 ]]
 
 local util = require "softswitch.util"
@@ -65,59 +65,9 @@ local did
 dbh:query(string.format("SELECT * FROM softswitch_did(%s)", lit(dialled)), function(row) did = did or row end)
 if did then
   dbh:release()
-  setvar("softswitch_direction", "pbx_in")
-  setvar("softswitch_account_id", did.account_id)
-  setvar("softswitch_destination", did.number)
-  setvar("softswitch_did", did.number) -- the CDR shows the DID's provider as the carrier
-  setvar("softswitch_language", did.language)
-  -- Refusals play the caller a message first (Settings -> Error messages).
-  if did.status == "banned" then return u.reject_with_message("did_banned") end
-  if did.status == "free" or not did.account_id then return u.reject_with_message("did_unassigned") end
-  if did.status ~= "active" then return u.reject_with_message("did_deactivated") end
-  if did.account_active ~= "t" then return u.reject_with_message("account_inactive") end
-  -- The customer's blocked numbers: a caller it doesn't take calls from.
-  local caller = var("caller_id_number") or var("sip_from_user") or ""
-  if caller:match("^[%d%+%-%.%(%) ]+$") and #caller <= 32 then
-    local row = u.row(string.format("SELECT softswitch_number_blocked(%d, %s, 'inbound') AS b", tonumber(did.account_id), lit(caller)))
-    if row and row.b == "t" then return u.reject_with_message("blocked_number") end
-  end
-  local endpoint = require "softswitch.endpoint"
-  -- The carrier providing the DID: its inbound concurrent call limit.
-  if tonumber(did.provider_id) and tonumber(did.provider_max_inbound) then
-    if not endpoint.count(session, "softswitch_carrier_in", did.provider_id, did.provider_max_inbound) then
-      return u.reject_with_message("channel_limit")
-    end
-  end
-  -- ...and its bi-directional lines (calls in and out together; lcr.lua counts
-  -- calls out in the same hash).
-  if tonumber(did.provider_id) then
-    local total = u.row(string.format("SELECT softswitch_carrier_total(%d) AS n", tonumber(did.provider_id)))
-    if total and tonumber(total.n) then
-      if not endpoint.count(session, "softswitch_carrier_total", did.provider_id, total.n) then
-        u.carrier_full(did.provider_id, "in", total.n)
-        return u.reject_with_message("channel_limit")
-      end
-      -- A DID call forwarded out through the same carrier: lcr.lua leaves this count alone.
-      setvar("softswitch_carrier_in_counted", tostring(tonumber(did.provider_id)))
-    end
-  end
-  -- The customer's concurrent calls (Max concurrent calls + burstable lines),
-  -- shared with its calls out (lcr.lua counts those in the same hash; a DID
-  -- call it forwards out isn't counted twice).
-  local lines = u.row(string.format("SELECT softswitch_account_lines(%d) AS n", tonumber(did.account_id)))
-  if not lines then return u.reject("database_unavailable") end
-  if not endpoint.count(session, "softswitch_customer", did.account_id, lines.n) then
-    return u.reject_with_message("channel_limit")
-  end
-  if edge_counted(did.account_id) then setvar("softswitch_edge_counted", tostring(tonumber(did.account_id))) end
-  if edge_limit then
-    if tonumber(did.provider_id) and edge_limit_counter == "carrier_total:" .. tonumber(did.provider_id) then
-      u.carrier_full(did.provider_id, "in", 0)
-    end
-    return u.reject_with_message(edge_limit)
-  end
-  local pbx = require "softswitch.pbx"
-  return pbx.inbound(session, u, tonumber(did.account_id), did.dest_type, did.dest_target)
+  return require("softswitch.did").deliver(session, u, did, {
+    edge_counted = edge_counted, edge_limit = edge_limit, edge_limit_counter = edge_limit_counter,
+  })
 end
 
 -- 1. Who is this?

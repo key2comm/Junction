@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Calls to a number we host no longer go out to a carrier.** Before routing any call out (calls from customers by IP, from a device's SIP trunk login or PBX, from an extension, and calls a DID forwards), the switch now checks whether the number is one of its own DIDs. If it is, the call is delivered on the switch, to the DID's destination. It is free, and it shows in the caller's call records as a PBX call with the DID. Before, this check only ran on the number as the carrier sent it, so calls from PBX phones and device trunk logins, and numbers dialled with a tech prefix or without the leading 1, still went out. A DID that is banned, unassigned or switched off plays its message instead of going to a carrier. Calls between our own numbers that forward in a circle are cut off after 3 hops.
+- The self-test has two new scenarios for this (a device trunk login and an extension calling one of our DIDs).
+
 ## v2.11.0 (2026-12-15)
 
 ### Security
