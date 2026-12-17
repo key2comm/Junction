@@ -141,6 +141,8 @@ class SelfTest extends Command
                 'Device: call via a shared PBX, matched by caller number' => fn () => $this->deviceByNumber($esl, $ip),
                 'Device: call via a shared PBX, matched by FROM domain' => fn () => $this->deviceByDomain($esl, $ip),
                 'Device: SIP trunk login calls out through LCR' => fn () => $this->deviceTrunk($esl, $ip),
+                'On-net: a device trunk login calling one of our DIDs stays on the switch' => fn () => $this->onNetFromDevice($esl, $ip),
+                'On-net: an extension calling one of our DIDs stays on the switch' => fn () => $this->onNetFromExtension($esl, $ip),
             ];
             foreach ($scenarios as $name => $scenario) {
                 $this->output->write("  {$name} … ");
@@ -748,6 +750,36 @@ class SelfTest extends Command
         $this->check(bccomp((string) $cdr->sell_cost, '0', 6) > 0, 'the call was not billed');
 
         return "authenticated as {$trunk->sip_username}, {$cdr->billsec}s, sell {$cdr->sell_cost}";
+    }
+
+    /** A call to a number that is one of our DIDs goes to it, free, and never to a carrier. */
+    private function onNetChecks(Cdr $cdr, string $who): string
+    {
+        $this->check($cdr->direction === 'pbx_local', "direction {$cdr->direction}, expected pbx_local (on the switch)");
+        $this->check($cdr->trunk_id === null, 'the call was sent to a carrier');
+        $this->check($cdr->sell_cost === null, 'a call between our own numbers was billed');
+        $this->check($cdr->did === self::DEVICE_DID, "DID {$cdr->did}, expected ".self::DEVICE_DID);
+        $this->check((int) $cdr->endpoint_id === $this->f['endpoints']['device']->id, 'not answered by the DID\'s device');
+        $this->check($cdr->billsec >= 2, "billsec {$cdr->billsec}, expected about 3");
+
+        return "{$who} → {$cdr->did}: delivered to the device, {$cdr->billsec}s, no carrier, not billed";
+    }
+
+    private function onNetFromDevice(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']); // a route is available: it still must not be used
+        $trunk = $this->f['endpoints']['trunk'];
+        $cdr = $this->placeCall($esl, $ip, self::DEVICE_DID, hold: 3, expectAnswer: true, login: [$trunk->sip_username, $trunk->sip_password, '15550002000']);
+
+        return $this->onNetChecks($cdr, $trunk->sip_username);
+    }
+
+    private function onNetFromExtension(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $cdr = $this->placeCall($esl, $ip, self::DEVICE_DID, hold: 3, expectAnswer: true, phone: $this->f['extensions']['1001']);
+
+        return $this->onNetChecks($cdr, 'extension 1001');
     }
 
     // --- helpers ---------------------------------------------------------
