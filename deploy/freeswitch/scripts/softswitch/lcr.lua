@@ -86,9 +86,21 @@ function M.run(session, u, ctx)
   -- 1b. A number we host never goes out to a carrier: if the number is one of
   -- our DIDs, the call is delivered on the switch (free), whoever is calling and
   -- however the number was dialled (the number is already cleaned up here: tech
-  -- prefix, leading + and 1).
-  local hosted, hosted_err = u.row(string.format("SELECT * FROM softswitch_did(%s)", lit(ctx.number)))
-  if hosted_err then return u.reject(hosted_err) end
+  -- prefix and leading +). DIDs are saved as the provider delivers them (usually
+  -- 1NXXNXXXXXX), but customers often dial North American numbers as 10 digits:
+  -- try the other form too, with or without the 1.
+  local candidates = { ctx.number }
+  if ctx.number:match("^[2-9]%d%d[2-9]%d%d%d%d%d%d$") then
+    candidates[2] = "1" .. ctx.number
+  elseif ctx.number:match("^1[2-9]%d%d[2-9]%d%d%d%d%d%d$") then
+    candidates[2] = ctx.number:sub(2)
+  end
+  local hosted, hosted_err
+  for _, n in ipairs(candidates) do
+    hosted, hosted_err = u.row(string.format("SELECT * FROM softswitch_did(%s)", lit(n)))
+    if hosted_err then return u.reject(hosted_err) end
+    if hosted then break end
+  end
   if hosted then
     return require("softswitch.did").deliver(session, u, hosted, { on_net = true, caller_account_id = account_id })
   end
