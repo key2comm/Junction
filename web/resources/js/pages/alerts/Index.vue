@@ -58,7 +58,7 @@ const helpText = (r: Rule) => r.help.replace(/\{(\w+)\}/g, (_, k) => String(r.pa
 const paramLabel: Record<string, string> = {
     multiplier: 'Times usual spend', min_amount: 'Minimum spend', count: 'Count', rate: 'Rate per minute', max_seconds: 'Max seconds',
     asr: 'ASR below (%)', min_attempts: 'Minimum attempts', pdd_ms: 'PDD above (ms)', attempts: 'Attempts',
-    max_lag_minutes: 'Minutes behind', minutes: 'Minutes', percent: 'Percent full', hours: 'Hours', days: 'Days',
+    max_lag_minutes: 'Minutes behind', minutes: 'Minutes', percent: 'Percent full', hours: 'Hours', days: 'Days', ban_days: 'Ban for (days)',
 };
 </script>
 

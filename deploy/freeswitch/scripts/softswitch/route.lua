@@ -46,6 +46,8 @@ local function edge_counted(account_id)
   return from_edge and (";" .. (var("sip_h_X-SS-Counted") or "") .. ";"):find(";customer:" .. tonumber(account_id) .. ";", 1, true) ~= nil
 end
 setvar("softswitch_source_ip", src_ip)
+-- The sender's User-Agent, kept on the call record (a refused scanner shows up by it).
+setvar("softswitch_user_agent", (var("sip_user_agent") or ""):gsub("[%c]", " "):sub(1, 200))
 
 if not src_ip:match("^[%x%.:]+$") or #src_ip > 45 then
   return u.reject("unknown_customer")

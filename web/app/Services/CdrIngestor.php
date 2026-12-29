@@ -106,6 +106,7 @@ class CdrIngestor
                 'callee' => mb_substr((string) ($profile->destination_number ?? $var('destination_number') ?? ''), 0, 64),
                 'destination' => $var('softswitch_destination'),
                 'sip_call_id' => ($cid = $var('sip_call_id')) !== null ? mb_substr($cid, 0, 255) : null,
+                'user_agent' => ($ua = trim((string) $var('softswitch_user_agent'))) !== '' ? mb_substr($ua, 0, 200) : null,
                 'did' => ($did = $var('softswitch_did')) && preg_match('/^\d{1,32}$/', $did) ? $did : null,
                 'started_at' => $started,
                 'answered_at' => $answered,
