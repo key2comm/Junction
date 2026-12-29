@@ -21,7 +21,7 @@ import { selectClass } from '@/lib/ui';
 import { edit as capturesSettings } from '@/routes/captures';
 import { index } from '@/routes/logs';
 
-type SipMessage = { time: number; from: string; to: string; transport: string; text: string; summary: string };
+type SipMessage = { time: number; from: string; to: string; transport: string; text: string; summary: string; why: string | null };
 type Search = {
     token: string;
     state: 'searching' | 'done' | 'failed';
@@ -169,6 +169,7 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
                                 <span class="small text-secondary">{{ m.transport }}</span>
                             </div>
                         </button>
+                        <p v-if="m.why" class="small text-danger mb-0 mt-1">{{ m.why }}</p>
                         <pre v-if="open.has(id(m))" class="ss-ai-code mt-2 mb-0">{{ m.text }}</pre>
                     </div>
                 </div>
