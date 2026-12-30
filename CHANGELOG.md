@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.11.2 (2026-12-17)
+
+### Fixed
+- **A North American DID dialled as 10 digits now stays on the switch.** DIDs are saved as the provider delivers them (usually 1NXXNXXXXXX), but the on-switch check in v2.11.1 only looked for the number exactly as dialled. A customer calling 9054916800 for the DID 19054916800 was still sent to a carrier, which answered 404 UNALLOCATED_NUMBER. The check now tries the number with and without the leading 1. A new self-test scenario dials one of our DIDs as 10 digits.
+
 ## v2.11.1 (2026-12-16)
 
 ### Fixed

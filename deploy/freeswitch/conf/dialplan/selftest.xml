@@ -6,7 +6,7 @@
   -->
   <context name="selftest">
     <extension name="vendor-answers">
-      <condition field="destination_number" expression="^8200\d+$">
+      <condition field="destination_number" expression="^(8200\d+|1?5552990\d{3})$">
         <action application="answer"/>
         <!-- Hold the call (silently) until the switch or the test hangs up; 5 minutes max. -->
         <action application="playback" data="silence_stream://300000"/>
