@@ -68,6 +68,9 @@ class SelfTest extends Command
 
     private const BUSY_DEVICE_DID = '84860990022';
 
+    // A North American DID saved as 1NXXNXXXXXX, dialled as 10 digits (on-net; the fake carrier answers 5552990...).
+    private const NANP_DID = '15552990024';
+
     // To a device that is never reachable (an unregistered SIP trunk), failing over to the device above.
     private const FAILOVER_DID = '82000990023';
 
@@ -143,6 +146,7 @@ class SelfTest extends Command
                 'Device: SIP trunk login calls out through LCR' => fn () => $this->deviceTrunk($esl, $ip),
                 'On-net: a device trunk login calling one of our DIDs stays on the switch' => fn () => $this->onNetFromDevice($esl, $ip),
                 'On-net: an extension calling one of our DIDs stays on the switch' => fn () => $this->onNetFromExtension($esl, $ip),
+                'On-net: one of our DIDs dialled as 10 digits stays on the switch' => fn () => $this->onNetTenDigits($esl, $ip),
             ];
             foreach ($scenarios as $name => $scenario) {
                 $this->output->write("  {$name} … ");
@@ -753,12 +757,12 @@ class SelfTest extends Command
     }
 
     /** A call to a number that is one of our DIDs goes to it, free, and never to a carrier. */
-    private function onNetChecks(Cdr $cdr, string $who): string
+    private function onNetChecks(Cdr $cdr, string $who, string $did = self::DEVICE_DID): string
     {
         $this->check($cdr->direction === 'pbx_local', "direction {$cdr->direction}, expected pbx_local (on the switch)");
         $this->check($cdr->trunk_id === null, 'the call was sent to a carrier');
         $this->check($cdr->sell_cost === null, 'a call between our own numbers was billed');
-        $this->check($cdr->did === self::DEVICE_DID, "DID {$cdr->did}, expected ".self::DEVICE_DID);
+        $this->check($cdr->did === $did, "DID {$cdr->did}, expected {$did}");
         $this->check((int) $cdr->endpoint_id === $this->f['endpoints']['device']->id, 'not answered by the DID\'s device');
         $this->check($cdr->billsec >= 2, "billsec {$cdr->billsec}, expected about 3");
 
@@ -780,6 +784,14 @@ class SelfTest extends Command
         $cdr = $this->placeCall($esl, $ip, self::DEVICE_DID, hold: 3, expectAnswer: true, phone: $this->f['extensions']['1001']);
 
         return $this->onNetChecks($cdr, 'extension 1001');
+    }
+
+    private function onNetTenDigits(EventSocket $esl, string $ip): string
+    {
+        $this->routes(['ok']);
+        $cdr = $this->placeCall($esl, $ip, substr(self::NANP_DID, 1), hold: 3, expectAnswer: true, phone: $this->f['extensions']['1001']);
+
+        return $this->onNetChecks($cdr, 'extension 1001 dialling '.substr(self::NANP_DID, 1), self::NANP_DID);
     }
 
     // --- helpers ---------------------------------------------------------
@@ -996,6 +1008,7 @@ class SelfTest extends Command
             'transport' => 'udp', 'port' => (int) config('softswitch.selftest_port'), 'codecs' => ['PCMU']]);
         PbxDid::create(['account_id' => $customer->id, 'number' => self::DEVICE_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['device']->id]]);
         PbxDid::create(['account_id' => $customer->id, 'number' => self::FAILOVER_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['unreachable']->id]]);
+        PbxDid::create(['account_id' => $customer->id, 'number' => self::NANP_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['device']->id]]);
         PbxDid::create(['account_id' => $customer->id, 'number' => self::BUSY_DEVICE_DID, 'destination' => ['type' => 'endpoint', 'target' => (string) $endpoints['busy']->id]]);
 
         $this->f = compact('customer', 'vendor', 'trunks', 'routes', 'plan', 'extensions', 'endpoints');
