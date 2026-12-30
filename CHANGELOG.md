@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.12.0 (2026-12-29)
 
 ### Added
 - **Settings → Logs now says why a call was refused.** Under each SIP response of 400 or more (a 403, 503...), the log shows the reason in plain words, found by the message's Call-ID: for example "Refused by the switch (account_inactive): The account is suspended or closed. Customer ACME01." When the switch sent the call on to carriers, it lists each carrier tried and its answer ("#1 CARRIER / Main via gw1: 403 (CALL_REJECTED)"), and says when a carrier's own 403 is the one the caller saw. A refusal with no call record says it happened before routing (a source address that isn't allowed, a wrong or missing SIP password, or a login that isn't set up). The normal 401 digest challenge is left alone.
