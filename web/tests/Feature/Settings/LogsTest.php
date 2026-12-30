@@ -3,6 +3,8 @@
 namespace Tests\Feature\Settings;
 
 use App\Jobs\SearchLogs;
+use App\Models\Account;
+use App\Models\Cdr;
 use App\Models\User;
 use App\Services\LogSearch;
 use App\Support\AdminRole;
@@ -75,6 +77,37 @@ class LogsTest extends TestCase
         $this->assertCount(2, $this->search()->sip('ACME.OFFICE', 15, $this->now)['messages']); // the username, any case
         $this->assertCount(3, $this->search()->sip('', 15, $this->now)['messages']);
         $this->assertCount(0, $this->search()->sip('198.51.100.50', 1, $this->now)['messages']); // outside the window
+    }
+
+    public function test_a_refused_call_says_why(): void
+    {
+        $account = Account::factory()->create(['code' => 'ACME01']);
+        $cdr = Cdr::factory()->create(['customer_account_id' => $account->id, 'sip_call_id' => 'call-suspended@198.51.100.50',
+            'hangup_cause' => 'account_inactive', 'sip_code' => 403, 'attempts' => 0, 'started_at' => $this->now->subMinutes(2)]);
+        $routed = Cdr::factory()->create(['customer_account_id' => $account->id, 'sip_call_id' => 'call-routed@198.51.100.50',
+            'hangup_cause' => 'NORMAL_TEMPORARY_FAILURE', 'sip_code' => 503, 'attempts' => 1, 'started_at' => $this->now->subMinutes(2)]);
+        $routed->attemptLog()->create(['attempt' => 1, 'started_at' => $this->now->subMinutes(2), 'sip_code' => 403, 'hangup_cause' => 'CALL_REJECTED']);
+        $response = fn (string $callId, int $code, string $phrase) => "SIP/2.0 {$code} {$phrase}\r\nCall-ID: {$callId}\r\nCSeq: 1 INVITE\r\n\r\n";
+        $this->capture('sip-'.$this->now->subMinutes(3)->format('YmdHis').'.pcap', [
+            [120, '192.0.2.1', '198.51.100.50', 5080, 5062, $response('call-suspended@198.51.100.50', 403, 'Forbidden')],
+            [110, '192.0.2.1', '198.51.100.50', 5080, 5062, $response('call-routed@198.51.100.50', 503, 'Service Unavailable')],
+            [100, '203.0.113.7', '192.0.2.1', 5080, 5080, $response("{$routed->uuid}-1abcd", 403, 'Forbidden')], // a carrier's answer to a leg we sent
+            [90, '192.0.2.1', '203.0.113.9', 5080, 5062, $response('call-stranger@203.0.113.9', 403, 'Forbidden')], // no call record
+            [80, '192.0.2.1', '203.0.113.9', 5080, 5062, $response('call-challenge@203.0.113.9', 401, 'Unauthorized')], // the normal digest challenge
+            [70, '198.51.100.50', '192.0.2.1', 5062, 5080, "INVITE sip:1@x SIP/2.0\r\nCall-ID: call-suspended@198.51.100.50\r\n\r\n"], // a request: nothing to explain
+        ]);
+
+        $why = collect($this->search()->sip('', 15, $this->now)['messages'])->mapWithKeys(fn ($m) => [preg_match('/Call-ID: (\S+)/', $m['text'], $c) ? $c[1].' '.$m['summary'] : '?' => $m['why']]);
+
+        $this->assertStringContainsString('suspended or closed', $why['call-suspended@198.51.100.50 SIP/2.0 403 Forbidden']);
+        $this->assertStringContainsString('(account_inactive)', $why['call-suspended@198.51.100.50 SIP/2.0 403 Forbidden']);
+        $this->assertStringContainsString('ACME01', $why['call-suspended@198.51.100.50 SIP/2.0 403 Forbidden']);
+        $this->assertStringContainsString('Carriers tried', $why['call-routed@198.51.100.50 SIP/2.0 503 Service Unavailable']);
+        $this->assertStringContainsString('403 (CALL_REJECTED)', $why['call-routed@198.51.100.50 SIP/2.0 503 Service Unavailable']);
+        $this->assertStringContainsString('A carrier refused our call with 403', $why["{$routed->uuid}-1abcd SIP/2.0 403 Forbidden"]);
+        $this->assertStringContainsString('No call record has this Call-ID', $why['call-stranger@203.0.113.9 SIP/2.0 403 Forbidden']);
+        $this->assertNull($why['call-challenge@203.0.113.9 SIP/2.0 401 Unauthorized']);
+        $this->assertNull($why['call-suspended@198.51.100.50 INVITE sip:1@x SIP/2.0']);
     }
 
     public function test_freeswitch_log_lines_are_found_with_their_continuation(): void

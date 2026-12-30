@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 class Router
 {
     public const REASONS = [
-        'unknown_customer' => 'The account is not a customer.',
+        'unknown_customer' => "No customer matches the sender: its IP address, tech prefix, SIP login, caller number or From domain isn't set up on a customer or device (or the account isn't a customer).",
         'account_inactive' => 'The account is suspended or closed.',
         'invalid_number' => 'The number has no digits (or more than 32).',
         'blocked_destination' => 'The destination prefix is blocked.',
@@ -27,6 +27,14 @@ class Router
         'no_route' => 'No enabled trunk with a gateway and a buy rate is routed for this destination.',
         'negative_margin' => 'Every routed carrier costs more than the sell rate.',
         'stir_failed' => "The caller's STIR/SHAKEN signature failed verification (438).",
+        'channel_limit' => "A concurrent call limit was reached: the customer's (Max concurrent calls plus burstable lines), a device's, or the carrier's lines.",
+        'cps_limit' => "The customer reached its calls-per-second limit.",
+        'database_unavailable' => "The switch couldn't reach its database to route the call.",
+        'did_banned' => 'The number dialled is a DID marked Banned.',
+        'did_unassigned' => 'The number dialled is one of our DIDs but is not assigned to a customer.',
+        'did_deactivated' => 'The number dialled is a DID that is switched off.',
+        'unknown_extension' => "The extension dialled doesn't exist on this customer's PBX.",
+        'outbound_not_allowed' => "This extension isn't allowed to call outside numbers (PBX → Extensions).",
     ];
 
     /**

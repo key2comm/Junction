@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Routing;
 
+use App\Jobs\ApplyFirewallPolicy;
 use App\Mail\AlertMail;
 use App\Models\Account;
 use App\Models\Alert;
 use App\Models\ApiToken;
 use App\Models\Cdr;
+use App\Models\FirewallEntry;
 use App\Models\Gateway;
 use App\Models\Trunk;
 use App\Models\User;
@@ -15,6 +17,7 @@ use App\Support\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -281,4 +284,63 @@ class AlertsTest extends TestCase
         [, $plain] = ApiToken::issue('a', ['alerts:read'], User::factory()->create());
         $this->withHeaders(['Authorization' => "Bearer {$plain}"])->getJson('/api/v1/alerts')->assertOk()->assertJsonPath('data.0.type', 'spend_spike');
     }
+
+    private function stranger(string $ip, array $attrs = []): Cdr
+    {
+        return Cdr::factory()->create(['uuid' => (string) Str::uuid(), 'customer_account_id' => null, 'source_ip' => $ip, 'callee' => '0011442079460000',
+            'user_agent' => 'friendly-scanner', 'hangup_cause' => 'unknown_customer', 'sip_code' => 403, 'answered_at' => null, 'billsec' => 0,
+            'started_at' => now()->subMinutes(5), ...$attrs]);
+    }
+
+    public function test_an_address_that_keeps_calling_without_being_a_customer_is_banned_and_alerted(): void
+    {
+        Queue::fake();
+        foreach (range(1, 3) as $i) {
+            $this->stranger('203.0.113.50');
+        }
+        $this->stranger('203.0.113.60'); // only once
+        $this->stranger('203.0.113.70', ['started_at' => now()->subMinutes(30)]); // three, but not in the last 15 minutes
+        $this->stranger('203.0.113.70', ['started_at' => now()->subMinutes(31)]);
+        $this->stranger('203.0.113.70', ['started_at' => now()->subMinutes(32)]);
+        foreach (range(1, 3) as $i) { // a customer's own refused calls are another alert
+            $this->cdr(['hangup_cause' => 'unknown_customer', 'source_ip' => '203.0.113.80']);
+        }
+
+        $this->run_();
+
+        $ban = FirewallEntry::query()->where('list', 'block')->sole();
+        $this->assertSame('203.0.113.50', $ban->value);
+        $this->assertSame('SIP Scanning-AUTO', $ban->reason);
+        $this->assertEqualsWithDelta(7 * 86400, now()->diffInSeconds($ban->expires_at, false), 5);
+        Queue::assertPushed(ApplyFirewallPolicy::class);
+
+        $alert = Alert::query()->where('type', 'sip_scanning')->sole();
+        $this->assertSame('sip_scanning:203.0.113.50', $alert->key);
+        $this->assertStringContainsString('IP 203.0.113.50 with header User-Agent: friendly-scanner tried 3 calls in 15 minutes and failed', $alert->title);
+        $this->assertStringContainsString('SIP Scanning-AUTO', $alert->title);
+        $this->assertSame(3, $alert->details['calls']);
+        $this->assertSame('friendly-scanner', $alert->details['user_agent']);
+
+        // Run again: no second entry, no second alert.
+        $this->run_();
+        $this->assertSame(1, FirewallEntry::query()->count());
+        $this->assertSame(1, Alert::query()->where('type', 'sip_scanning')->count());
+    }
+
+    public function test_trusted_private_and_whitelisted_addresses_are_never_banned(): void
+    {
+        Queue::fake();
+        FirewallEntry::create(['list' => 'allow', 'value' => '203.0.113.90', 'reason' => 'NOC']);
+        foreach (['203.0.113.90', '10.1.2.3', '127.0.0.1'] as $ip) {
+            foreach (range(1, 3) as $i) {
+                $this->stranger($ip);
+            }
+        }
+
+        $this->run_();
+
+        $this->assertSame(0, FirewallEntry::query()->where('list', 'block')->count());
+        $this->assertSame(0, Alert::query()->where('type', 'sip_scanning')->count());
+    }
 }
+

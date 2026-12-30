@@ -5,8 +5,11 @@ namespace App\Services;
 use App\Console\Commands\SelfTest;
 use App\Enums\AccountStatus;
 use App\Mail\AlertMail;
+use App\Jobs\ApplyFirewallPolicy;
 use App\Models\Account;
 use App\Models\Alert;
+use App\Models\FirewallEntry;
+use App\Support\IpNet;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,6 +37,9 @@ class AlertEngine
             'help' => "{count} or more of a customer's calls refused within {minutes} minutes because they reached their international calls or spend per hour (Accounts → Dialing rules)."],
         'short_call_pattern' => ['label' => 'Short-call pattern', 'kind' => 'fraud', 'severity' => 'warning',
             'help' => '{count} or more answered calls of {max_seconds} seconds or less to the same number within an hour.'],
+        // Security: an address that isn't a customer keeps making calls the switch refuses. It is banned (Settings → Firewall) and listed here.
+        'sip_scanning' => ['label' => 'SIP scanning', 'kind' => 'fraud', 'severity' => 'warning',
+            'help' => 'An address that is not a customer made {count} or more calls in {minutes} minutes that were refused (no customer matches it). It is banned for {ban_days} days and labelled SIP Scanning-AUTO in Settings → Firewall.'],
         'vendor_asr_low' => ['label' => 'Carrier ASR low', 'kind' => 'operational', 'severity' => 'warning',
             'help' => "A trunk's answer rate over the last hour is below {asr}% (with at least {min_attempts} attempts)."],
         'vendor_pdd_high' => ['label' => 'Carrier PDD high', 'kind' => 'operational', 'severity' => 'warning',
@@ -237,6 +243,74 @@ class AlertEngine
         return $rows->map(fn ($r) => ['key' => "high_cost_burst:{$r->id}", 'account_id' => $r->id,
             'title' => "{$this->code($r->id)} made {$r->n} calls to high-cost destinations in 15 minutes",
             'details' => ['calls' => (int) $r->n, 'highest_rate' => $r->top_rate]])->all();
+    }
+
+    /**
+     * Addresses that aren't customers (or carriers, or devices) but keep trying to call: the calls are refused
+     * as "unknown_customer". Each one is put on the firewall blacklist, and an alert says who and how.
+     */
+    private function checkSipScanning(array $p): array
+    {
+        $minutes = max(1, (int) ($p['minutes'] ?? 15));
+        $days = max(1, (int) ($p['ban_days'] ?? 7));
+        $rows = DB::select(<<<'SQL'
+            SELECT source_ip::text AS ip, count(*) AS n, max(started_at) AS last_at,
+                   (array_agg(DISTINCT user_agent) FILTER (WHERE user_agent IS NOT NULL))[1:3] AS agents,
+                   (array_agg(DISTINCT callee))[1:10] AS numbers
+            FROM cdrs
+            WHERE started_at >= now() - make_interval(mins => ?) AND hangup_cause = 'unknown_customer'
+              AND customer_account_id IS NULL AND answered_at IS NULL AND source_ip IS NOT NULL
+            GROUP BY source_ip
+            HAVING count(*) >= ?
+        SQL, [$minutes, max(1, (int) ($p['count'] ?? 3))]);
+        if ($rows === []) {
+            return [];
+        }
+        try {
+            $peers = app(FirewallSync::class)->allowlist(); // customers' and carriers' addresses
+        } catch (Throwable) {
+            $peers = [];
+        }
+
+        $findings = [];
+        foreach ($rows as $r) {
+            $ip = preg_replace('#/\d+$#', '', $r->ip);
+            // Never a trusted, private or customer/carrier address: a misconfigured customer is fixed on its account, not banned.
+            if (FirewallPolicy::isTrusted($ip) || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
+                || IpNet::inAny($ip, array_filter(array_map(fn ($n) => IpNet::normalize($n), $peers)))) {
+                continue;
+            }
+            $until = $this->banScanner($ip, $days);
+            $agents = array_values(array_filter(explode(',', trim((string) $r->agents, '{}')), fn ($a) => $a !== 'NULL'));
+            $agent = isset($agents[0]) ? trim($agents[0], '"') : null;
+            $findings[] = ['key' => "sip_scanning:{$ip}",
+                'title' => sprintf('IP %s%s tried %d calls in %d minutes and failed: %s', $ip, $agent ? " with header User-Agent: {$agent}" : '', $r->n, $minutes,
+                    $until ? "banned until {$until->format('Y-m-d H:i')} UTC (SIP Scanning-AUTO)" : 'already on the blacklist'),
+                'details' => ['ip' => $ip, 'user_agent' => $agent, 'calls' => (int) $r->n, 'numbers' => array_values(array_filter(explode(',', trim((string) $r->numbers, '{}')))),
+                    'last_call_at' => (string) $r->last_at, 'banned_until' => $until?->toIso8601String()]];
+        }
+
+        return $findings;
+    }
+
+    /** Blacklist an address as SIP Scanning-AUTO; null when it already is on the list. */
+    private function banScanner(string $ip, int $days): ?\Carbon\CarbonImmutable
+    {
+        if (FirewallEntry::query()->where('list', 'block')->where('value', $ip)->exists()) {
+            return null;
+        }
+        $until = now()->addDays($days)->toImmutable();
+        // The whitelist and the blacklist can't overlap (the firewall page refuses it too).
+        foreach (FirewallEntry::query()->where('list', 'allow')->get() as $allowed) {
+            if (IpNet::inAny($ip, $allowed->nets())) {
+                return null;
+            }
+        }
+        FirewallEntry::create(['list' => 'block', 'value' => $ip, 'reason' => 'SIP Scanning-AUTO', 'expires_at' => $until]);
+        FirewallPolicy::forgetTrusted();
+        ApplyFirewallPolicy::dispatch();
+
+        return $until;
     }
 
     private function checkShortCallPattern(array $p): array

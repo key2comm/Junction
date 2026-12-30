@@ -7,6 +7,7 @@
  * searches again every 10 seconds, to watch a phone or PBX trying to connect.
  */
 import { Link, Head, router, useForm, usePoll } from '@inertiajs/vue3';
+import { Check, Copy } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import LogController from '@/actions/App/Http/Controllers/Settings/LogController';
 import Heading from '@/components/Heading.vue';
@@ -21,7 +22,7 @@ import { selectClass } from '@/lib/ui';
 import { edit as capturesSettings } from '@/routes/captures';
 import { index } from '@/routes/logs';
 
-type SipMessage = { time: number; from: string; to: string; transport: string; text: string; summary: string };
+type SipMessage = { time: number; from: string; to: string; transport: string; text: string; summary: string; why: string | null };
 type Search = {
     token: string;
     state: 'searching' | 'done' | 'failed';
@@ -77,6 +78,19 @@ onBeforeUnmount(() => clearTimeout(timer));
 const open = ref<Set<string>>(new Set());
 const id = (m: SipMessage) => `${m.time}|${m.from}|${m.to}|${m.summary}`;
 const toggle = (m: SipMessage) => (open.value.has(id(m)) ? open.value.delete(id(m)) : open.value.add(id(m)));
+// Copy a message, or everything shown (the lines are plain text, so a part can also be selected by hand).
+const copied = ref('');
+async function copy(key: string, text: string) {
+    try {
+        await navigator.clipboard.writeText(text);
+        copied.value = key;
+        setTimeout(() => (copied.value = ''), 1500);
+    } catch {
+        // Clipboard blocked: select the text on screen instead.
+    }
+}
+const stamp = (t: number) => new Date(t * 1000).toISOString().replace('T', ' ').replace('Z', ' UTC');
+const messageText = (m: SipMessage) => `${stamp(m.time)}  ${m.from} -> ${m.to}  (${m.transport})\n${m.text.trimEnd()}${m.why ? `\n[Why: ${m.why}]` : ''}`;
 // Newest at the top by default, for both SIP messages and the FreeSWITCH log.
 const newest = ref(true);
 const messages = computed(() => (newest.value ? [...(props.search?.messages ?? [])].reverse() : (props.search?.messages ?? [])));
@@ -153,6 +167,11 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
                 · {{ windows[String(search.minutes)] }} · searched {{ dateTime(search.at!) }} · {{ order }}.
                 SIP over TLS (5061) and WebSocket phones are encrypted and not shown.
             </div>
+            <div v-if="search.messages!.length" class="d-flex gap-2">
+                <Button type="button" variant="outline" size="sm" @click="copy('all', messages.map(messageText).join('\n\n'))">
+                    <Check v-if="copied === 'all'" class="icon" /><Copy v-else class="icon" /> {{ copied === 'all' ? 'Copied' : 'Copy all messages' }}
+                </Button>
+            </div>
             <p v-if="!search.messages!.length" class="text-secondary mb-0">
                 Nothing found.
                 <template v-if="search.query">If a device should be connecting from that address, its packets aren't reaching this server: check its settings and network.</template>
@@ -161,15 +180,20 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
             <div v-else class="card">
                 <div class="list-group list-group-flush">
                     <div v-for="(m, i) in messages" :key="`${id(m)}|${i}`" class="list-group-item py-2">
-                        <button type="button" class="btn btn-link p-0 text-reset text-decoration-none w-100 text-start" @click="toggle(m)">
-                            <div class="d-flex flex-wrap align-items-center gap-2">
-                                <span class="font-monospace small text-secondary">{{ time(m.time) }}</span>
-                                <Badge :variant="variant(m.summary)" class="font-monospace">{{ m.summary.replace(/ SIP\/2\.0$/, '').slice(0, 80) }}</Badge>
-                                <span class="font-monospace small">{{ m.from }} → {{ m.to }}</span>
-                                <span class="small text-secondary">{{ m.transport }}</span>
-                            </div>
-                        </button>
-                        <pre v-if="open.has(id(m))" class="ss-ai-code mt-2 mb-0">{{ m.text }}</pre>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="font-monospace small text-secondary">{{ time(m.time) }}</span>
+                            <Badge :variant="variant(m.summary)" class="font-monospace">{{ m.summary.replace(/ SIP\/2\.0$/, '').slice(0, 80) }}</Badge>
+                            <span class="font-monospace small">{{ m.from }} → {{ m.to }}</span>
+                            <span class="small text-secondary">{{ m.transport }}</span>
+                            <span class="ms-auto d-flex gap-1">
+                                <Button type="button" variant="ghost" size="sm" @click="toggle(m)">{{ open.has(id(m)) ? 'Hide message' : 'Show message' }}</Button>
+                                <Button type="button" variant="ghost" size="sm" :aria-label="'Copy this message'" @click="copy(id(m), messageText(m))">
+                                    <Check v-if="copied === id(m)" class="icon" /><Copy v-else class="icon" />
+                                </Button>
+                            </span>
+                        </div>
+                        <p v-if="m.why" class="small text-danger mb-0 mt-1">{{ m.why }}</p>
+                        <pre v-if="open.has(id(m))" class="ss-ai-code mt-2 mb-0" style="user-select: text">{{ m.text }}</pre>
                     </div>
                 </div>
             </div>
@@ -182,7 +206,14 @@ function variant(summary: string): 'success' | 'destructive' | 'warning' | 'outl
             </div>
             <div v-if="!search.readable" class="alert alert-danger mb-0">The FreeSWITCH log can't be read on this server.</div>
             <p v-else-if="!search.lines!.length" class="text-secondary mb-0">Nothing found.</p>
-            <pre v-else class="ss-ai-code mb-0" style="max-height: 70vh; overflow: auto">{{ lines.join('\n') }}</pre>
+            <template v-else>
+                <div class="d-flex gap-2">
+                    <Button type="button" variant="outline" size="sm" @click="copy('lines', lines.join('\n'))">
+                        <Check v-if="copied === 'lines'" class="icon" /><Copy v-else class="icon" /> {{ copied === 'lines' ? 'Copied' : 'Copy all lines' }}
+                    </Button>
+                </div>
+                <pre class="ss-ai-code mb-0" style="max-height: 70vh; overflow: auto; user-select: text">{{ lines.join('\n') }}</pre>
+            </template>
         </section>
     </div>
 </template>
